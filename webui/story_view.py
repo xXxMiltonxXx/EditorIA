@@ -280,6 +280,13 @@ def _render_writer(tr) -> None:
         format_func=lambda cid: next((i["name"] for i in library if i["id"] == cid), cid),
         key="story_cast",
     )
+    from webui import trends_view
+
+    cast_profiles = [
+        f"{item['name']} ({item.get('description') or ''})".strip()
+        for item in library if item["id"] in cast
+    ]
+    trends_view.render_trends_picker(tr, "story_premise", "story", cast_profiles)
     columns = st.columns(2)
     seconds = columns[0].selectbox(tr("Video Duration Target"), [15, 30, 45, 60, 90], index=1, key="story_seconds",
                                    format_func=lambda v: f"{v} s")

@@ -6244,6 +6244,10 @@ def _render_script_settings(panel, params):
                     key="video_subject",
                     label_visibility="collapsed",
                 ).strip()
+            # Topic ideas from what is trending today (free public feeds).
+            from webui import trends_view
+
+            trends_view.render_trends_picker(tr, "video_subject", "video")
 
             video_languages = [
                 (tr("Auto Detect"), ""),

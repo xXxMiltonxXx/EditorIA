@@ -393,6 +393,40 @@ div[class*="st-key-main_settings_grid"] {
     100% { background-position: 0 50%; }
 }
 
+/* --- Trend picker ----------------------------------------------------------- */
+
+div[class*="st-key-trends_panel_"] {
+    border-color: var(--mpt-line) !important;
+    border-radius: 14px !important;
+    background: rgba(255, 255, 255, 0.02) !important;
+}
+
+.mpt-trend {
+    display: flex;
+    flex-direction: column;
+    gap: 0.1rem;
+    padding: 0.15rem 0;
+    line-height: 1.3;
+}
+
+.mpt-trend b {
+    color: var(--mpt-text);
+    font-size: 0.88rem;
+    font-weight: 600;
+}
+
+.mpt-trend span {
+    color: var(--mpt-muted);
+    font-size: 0.75rem;
+}
+
+.mpt-trend--idea {
+    padding: 0.45rem 0.6rem;
+    border: 1px solid rgba(200, 255, 46, 0.25);
+    border-radius: 10px;
+    background: var(--mpt-lime-soft);
+}
+
 /* --- Stories --------------------------------------------------------------- */
 
 .st-key-app_mode_pick {

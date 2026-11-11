@@ -635,6 +635,22 @@
     "Story Draw": "Dibujar",
     "Story Animate One": "Animar",
     "Story Animating": "Animando escena…",
-    "Story Saved": "Historias guardadas"
+    "Story Saved": "Historias guardadas",
+    "Trends Toggle": "🔥 Buscar ideas en tendencias",
+    "Trends Help": "Lo que se está buscando y comentando hoy (Google Trends, Google Noticias, Reddit, Wikipedia). Gratis, sin claves; se actualiza cada 30 minutos.",
+    "Trends Google": "Búsquedas (Google)",
+    "Trends News": "Noticias",
+    "Trends Source": "Fuente",
+    "Trends Country": "País",
+    "Trends Subreddit": "Comunidad",
+    "Trends Wiki Language": "Idioma de Wikipedia",
+    "Trends Loading": "Buscando tendencias…",
+    "Trends Unavailable": "Esta fuente no respondió ahora; prueba otra",
+    "Trends Empty": "No hay tendencias en esta fuente ahora mismo.",
+    "Trends Ideas": "Convertir en ideas con IA (local, gratis)",
+    "Trends Ideas Help": "Tu modelo local lee estas tendencias y propone 5 ideas listas para usar.",
+    "Trends Thinking": "Pensando ideas…",
+    "Trends Use": "Usar",
+    "Trends Story About": "Una historia sobre"
   }
 }
