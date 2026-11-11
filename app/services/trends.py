@@ -42,16 +42,17 @@ STORY_SUBREDDITS = ("tifu", "AskReddit", "nosleep", "pettyrevenge", "todayilearn
 
 # Genres for stories and videos: the Reddit communities whose top posts are
 # real stories of that kind. Top posts already rank what is "hitting" now.
+# The first item is the Material Symbols icon of the genre (Streamlit name).
 GENRES = {
-    "viral": ("🔥", ("AskReddit", "tifu", "BestofRedditorUpdates", "AmItheAsshole", "MadeMeSmile")),
+    "viral": ("local_fire_department", ("AskReddit", "tifu", "BestofRedditorUpdates", "AmItheAsshole", "MadeMeSmile")),
     # Fiction and first-person encounters; r/creepy mixes in real crime news.
-    "terror": ("👻", ("nosleep", "shortscarystories", "TwoSentenceHorror", "LetsNotMeet")),
-    "comedy": ("😂", ("tifu", "MaliciousCompliance", "funny", "ContagiousLaughter")),
-    "drama": ("💔", ("AmItheAsshole", "BestofRedditorUpdates", "TrueOffMyChest", "relationship_advice")),
-    "mystery": ("🕵️", ("UnresolvedMysteries", "Glitch_in_the_Matrix", "RBI")),
-    "revenge": ("😈", ("pettyrevenge", "ProRevenge", "MaliciousCompliance")),
-    "curiosities": ("💡", ("todayilearned", "Damnthatsinteresting", "interestingasfuck")),
-    "motivation": ("💪", ("GetMotivated", "UpliftingNews", "MadeMeSmile")),
+    "terror": ("skull", ("nosleep", "shortscarystories", "TwoSentenceHorror", "LetsNotMeet")),
+    "comedy": ("sentiment_very_satisfied", ("tifu", "MaliciousCompliance", "funny", "ContagiousLaughter")),
+    "drama": ("heart_broken", ("AmItheAsshole", "BestofRedditorUpdates", "TrueOffMyChest", "relationship_advice")),
+    "mystery": ("manage_search", ("UnresolvedMysteries", "Glitch_in_the_Matrix", "RBI")),
+    "revenge": ("swords", ("pettyrevenge", "ProRevenge", "MaliciousCompliance")),
+    "curiosities": ("lightbulb", ("todayilearned", "Damnthatsinteresting", "interestingasfuck")),
+    "motivation": ("fitness_center", ("GetMotivated", "UpliftingNews", "MadeMeSmile")),
 }
 PERIODS = ("day", "week", "month")
 GENRE_CACHE_SECONDS = 60 * 60

@@ -4,6 +4,7 @@ import json
 import math
 import mimetypes
 import os
+import pathlib
 import re
 import shutil
 import subprocess
@@ -79,7 +80,7 @@ from app.utils.request_logging import trace_http_call
 
 st.set_page_config(
     page_title="MoneyPrinterTurbo",
-    page_icon="🤖",
+    page_icon=str(pathlib.Path(__file__).with_name("favicon.png")),
     layout="wide",
     initial_sidebar_state="auto",
     menu_items={
@@ -1195,7 +1196,7 @@ def _open_task_path(task_path):
     if _is_headless_server():
         # storage 目录通常以卷挂载映射回宿主机，提示相对路径即可定位文件。
         rel_path = os.path.relpath(normalized_path, os.path.dirname(tasks_root))
-        st.toast(f"{tr('Open Task Folder')}: ./storage/{rel_path}", icon="📂")
+        st.toast(f"{tr('Open Task Folder')}: ./storage/{rel_path}", icon=":material/folder_open:")
         return
     webbrowser.open(f"file://{normalized_path}")
 
@@ -1459,7 +1460,8 @@ def _render_task_video_preview():
     task_name = os.path.basename(os.path.dirname(preview_file))
     preview_cols[0].caption(f"{os.path.basename(preview_file)} · {task_name}")
     closed = preview_cols[1].button(
-        "✕",
+        "",
+        icon=":material/close:",
         key="close_task_video_preview",
         use_container_width=True,
         help=tr("Close"),
@@ -9952,7 +9954,7 @@ def _render_application():
 
     # Two workspaces: stock-footage videos, and the channels. A channel is one
     # set: its characters, its knowledge and its stories live together.
-    modes = [tr("Mode Clips"), tr("Mode Stories")]
+    modes = [f":material/movie: {tr('Mode Clips')}", f":material/live_tv: {tr('Mode Stories')}"]
     # "app_mode" outlives the widget: Streamlit drops the state of widgets that
     # are not drawn (the editor hides this control), and "Back" must return here.
     stories_mode = st.session_state.get("app_mode") == "stories"

@@ -10,7 +10,7 @@ from app.services import channels, characters, higgsfield, story
 from app.services import material as _material  # noqa: F401  (loads moviepy first)
 
 WEBUI_MAIN = Path(__file__).parent.parent.parent / "webui" / "Main.py"
-WORKSPACE = "📺 Channels: stories & characters"
+WORKSPACE = ":material/live_tv: Channels: stories & characters"
 NO_KEYS = {"higgsfield_key_id": "", "higgsfield_key_secret": "", "llm_provider": "ollama", "writer_llm_provider": ""}
 NO_ENV = {"HF_API_KEY_ID": "", "HF_API_KEY_SECRET": ""}
 
@@ -83,7 +83,7 @@ def test_the_first_channel_starts_everything_and_takes_in_old_work():
         assert "section" not in app.query_params  # the first section keeps the URL short
 
         # Back in the stock-video studio the channel is already selected.
-        app.session_state["app_mode_pick"] = "🎬 Stock videos"
+        app.session_state["app_mode_pick"] = ":material/movie: Stock videos"
         app.run()
         assert not app.exception
         assert next(s for s in app.selectbox if s.key == "studio_channel_pick").value == "Las aventuras de Pituzo"

@@ -1459,3 +1459,46 @@ div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-n
 .st-key-channel_nav .mpt-nav-group {
     margin: 0.5rem 0 0.35rem 0.5rem;
 }
+
+/* --- Icons ------------------------------------------------------------------
+   Inline SVG icons (Material Symbols) follow the colour and size of the text. */
+
+.mpt-ico {
+    display: inline-block;
+    flex: none;
+    vertical-align: -0.2em;
+    margin-right: 0.45em;
+}
+
+.mpt-ico-label {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45em;
+}
+
+.mpt-ico-label .mpt-ico,
+.mpt-tag .mpt-ico {
+    margin-right: 0;
+}
+
+.mpt-tag .mpt-ico {
+    margin-right: 0.3em;
+    vertical-align: -0.18em;
+}
+
+.mpt-card-title .mpt-ico {
+    margin-right: 0.5em;
+    vertical-align: -0.24em;
+    color: #c8ff2e;
+}
+
+.mpt-doc b .mpt-ico,
+.mpt-episode b .mpt-ico,
+.mpt-trend b .mpt-ico {
+    color: #c8ff2e;
+}
+
+/* Icon-only buttons (delete, refresh, close): square and centred. */
+button:has(> div > span[data-testid="stIconMaterial"]:only-child) {
+    min-width: 2.4rem;
+}

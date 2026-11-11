@@ -26,7 +26,7 @@ import streamlit as st
 from app.config import config
 from app.models.schema import VideoParams
 from app.services import characters, higgsfield, story
-from webui import channels_view, jobs
+from webui import channels_view, icons, jobs
 from webui.channels_view import card_title, note
 
 DEFAULT_STYLE = "3D cartoon, Pixar style, warm cinematic lighting"
@@ -35,9 +35,10 @@ SECTION = "workspace_section"
 DEFAULT_SECTION = "episode"
 # (group, ((section id, icon), ...)) in the order the sidebar shows them.
 NAVIGATION = (
-    ("Nav Create", (("episode", "⚡"), ("stories", "🎞"))),
-    ("Nav Channel", (("characters", "🧑"), ("bible", "📖"), ("places", "📍"), ("sources", "📚"), ("memory", "🧠"))),
-    ("Nav Setup", (("connections", "🔌"),)),
+    ("Nav Create", (("episode", "bolt"), ("stories", "auto_stories"))),
+    ("Nav Channel", (("characters", "person"), ("bible", "menu_book"), ("places", "location_on"),
+                     ("sources", "library_books"), ("memory", "psychology"))),
+    ("Nav Setup", (("connections", "link"),)),
 )
 SECTIONS = tuple(section for _, items in NAVIGATION for section, _ in items)
 _LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
@@ -137,11 +138,11 @@ def _render_nav(tr, channel: dict, section: str) -> None:
     for group, items in NAVIGATION:
         st.markdown(f'<div class="mpt-nav-group">{html.escape(tr(group))}</div>', unsafe_allow_html=True)
         for item, icon in items:
-            label = f"{icon}  {tr('Section ' + item)}"
+            label = tr("Section " + item)
             if item in counts:
                 label += f"  ·  {counts[item]}"
-            st.button(label, key=f"nav-{item}", use_container_width=True, on_click=_go, args=(item,),
-                      type="primary" if item == section else "secondary")
+            st.button(label, key=f"nav-{item}", icon=f":material/{icon}:", use_container_width=True,
+                      on_click=_go, args=(item,), type="primary" if item == section else "secondary")
     connected = higgsfield.is_configured()
     writer_ok = channels_view.writer_ready()
     st.markdown(
@@ -194,7 +195,7 @@ def _keys_form(tr, form_key: str) -> None:
 def _render_higgsfield(tr) -> None:
     higgsfield.protect_saved_credentials()  # keys saved by an older version get encrypted
     connected = higgsfield.is_configured()
-    card_title(("🔒 " if connected else "") + "Higgsfield")
+    card_title("Higgsfield", "lock" if connected else None)
     st.caption(tr("Story Higgsfield What"))
     flash = st.session_state.pop("higgsfield_flash", None)
     if flash:
@@ -243,7 +244,7 @@ def _render_price_list(tr) -> None:
             else:
                 value = f"≈ ${price:.2f} {unit}"
             rows.append(
-                f'<div class="mpt-doc"><b>{"🖼" if kind == "image" else "🎬"} {html.escape(model.label)}</b>'
+                f'<div class="mpt-doc"><b>{icons.svg("image" if kind == "image" else "movie")}{html.escape(model.label)}</b>'
                 f'<span>{html.escape(value)}</span></div>'
             )
     st.markdown("".join(rows), unsafe_allow_html=True)
@@ -259,7 +260,7 @@ def _render_connections(tr) -> None:
             _render_price_list(tr)
     with right:
         with st.container(border=True, key="connection_writer"):
-            card_title(f"✍ {tr('Writer Model')}")
+            card_title(tr("Writer Model"), "edit_note")
             channels_view.render_writer_model(tr)
 
 
@@ -293,8 +294,8 @@ def _render_sides(tr, character: dict) -> None:
                         unsafe_allow_html=True)
             if view in sides:
                 st.image(sides[view], use_container_width=True)
-                if st.button("✕", key=f"side-del-{cid}-{view}", help=tr("Story Remove Photo"),
-                             use_container_width=True):
+                if st.button("", icon=":material/close:", key=f"side-del-{cid}-{view}",
+                             help=tr("Story Remove Photo"), use_container_width=True):
                     characters.remove_photo(cid, os.path.basename(sides[view]))
                     st.rerun()
             else:
@@ -307,8 +308,8 @@ def _render_sides(tr, character: dict) -> None:
         for index, path in enumerate(others[:24]):
             with grid[index % 6]:
                 st.image(path, use_container_width=True)
-                if st.button("✕", key=f"photo-del-{cid}-{index}", help=tr("Story Remove Photo"),
-                             use_container_width=True):
+                if st.button("", icon=":material/close:", key=f"photo-del-{cid}-{index}",
+                             help=tr("Story Remove Photo"), use_container_width=True):
                     characters.remove_photo(cid, os.path.basename(path))
                     st.rerun()
 
@@ -607,6 +608,7 @@ def _render_episode(tr, channel: dict) -> None:
                 f"{tr('Story One Shot')} {_price(total) if connected else ''}".strip(),
                 key="story_oneshot", type="primary", use_container_width=True,
                 disabled=bool(reason) or busy, help=reason or tr("Story One Shot Help"),
+                icon=":material/bolt:",
             ):
                 params = _base_params()
 
@@ -668,7 +670,7 @@ def _render_story_list(tr, channel: dict) -> None:
     for item in saved[:40]:
         row = st.columns([6, 1.2], vertical_alignment="center")
         row[0].markdown(
-            f'<div class="mpt-doc"><b>{"🎬" if item.get("task_id") else "📝"} {html.escape(item["title"])}</b>'
+            f'<div class="mpt-doc"><b>{icons.svg("movie" if item.get("task_id") else "draft")}{html.escape(item["title"])}</b>'
             f'<span>{html.escape(_story_state(item, tr))}</span></div>',
             unsafe_allow_html=True,
         )
@@ -685,7 +687,8 @@ def _render_storyboard(tr, current: dict) -> None:
     story_id = current["id"]
     connected = higgsfield.is_configured()
     top = st.columns([1.3, 5], vertical_alignment="center")
-    top[0].button(tr("Story Back"), key="story_back", use_container_width=True, on_click=_close_story)
+    top[0].button(tr("Story Back"), key="story_back", icon=":material/arrow_back:", use_container_width=True,
+                  on_click=_close_story)
     top[1].markdown(f"#### {html.escape(current['title'])}")
     details = []
     if current.get("hook_title"):
@@ -736,6 +739,7 @@ def _render_storyboard(tr, current: dict) -> None:
         (tr("Story Finish") + price) if needs_drawing else tr("Story Render"),
         key=f"render-{story_id}", type="primary", use_container_width=True,
         disabled=blocked or busy, help=tr("Story Needs Connection") if blocked else tr("Story Finish Help"),
+        icon=":material/bolt:" if needs_drawing else ":material/movie:",
     ):
         params = _base_params()
         jobs.start_job(f"render-{story_id}", tr("Story Rendering"),
@@ -767,14 +771,14 @@ def _render_storyboard(tr, current: dict) -> None:
                     else:
                         st.markdown(f'<div class="mpt-scene-empty">{index:02d}</div>', unsafe_allow_html=True)
                     if scene.get("location"):
-                        st.caption(f"📍 {scene['location']}")
+                        st.caption(f":material/location_on: {scene['location']}")
                 with right:
                     narration = st.text_area(tr("Story Narration"), scene["narration"], key=f"nar-{scene['id']}", height=80)
                     visual = st.text_area(tr("Story Visual"), scene["visual"], key=f"vis-{scene['id']}", height=80)
                     if (narration, visual) != (scene["narration"], scene["visual"]):
                         story.update_scene(story_id, scene["id"], narration=narration, visual=visual)
                     if scene.get("error"):
-                        st.caption(f"⚠ {scene['error']}")
+                        st.caption(f":material/warning: {scene['error']}")
                     buttons = st.columns(2)
                     if buttons[0].button(
                         tr("Story Redraw") if scene.get("image") else tr("Story Draw"),

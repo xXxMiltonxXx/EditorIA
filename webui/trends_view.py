@@ -13,6 +13,7 @@ import streamlit as st
 
 from app.config import config
 from app.services import trends
+from webui import icons
 
 NEWS = "news"
 
@@ -37,8 +38,8 @@ def _trend_text(item: trends.Trend, mode: str, tr) -> str:
 
 
 def _categories(tr) -> dict[str, str]:
-    labels = {name: f"{emoji} {tr('Genre ' + name)}" for name, (emoji, _subs) in trends.GENRES.items()}
-    labels[NEWS] = f"📰 {tr('Genre news')}"
+    labels = {name: f":material/{icon}: {tr('Genre ' + name)}" for name, (icon, _subs) in trends.GENRES.items()}
+    labels[NEWS] = f":material/newspaper: {tr('Genre news')}"
     return labels
 
 
@@ -70,7 +71,8 @@ def _pick_news_source(tr, target_key: str) -> tuple[str, str]:
 
 def render_trends_picker(tr, target_key: str, mode: str = "video", cast: list[str] | None = None) -> None:
     """Toggle + panel with what is trending; "Use" fills ``target_key``."""
-    if not st.toggle(tr("Trends Toggle"), key=f"trends_on_{target_key}", help=tr("Trends Help")):
+    if not st.toggle(f":material/trending_up: {tr('Trends Toggle')}", key=f"trends_on_{target_key}",
+                     help=tr("Trends Help")):
         return
     with st.container(border=True, key=f"trends_panel_{target_key}"):
         categories = _categories(tr)
@@ -122,7 +124,7 @@ def render_trends_picker(tr, target_key: str, mode: str = "video", cast: list[st
         for index, idea in enumerate(st.session_state.get(ideas_key) or []):
             row = st.columns([6, 1], vertical_alignment="center")
             row[0].markdown(
-                f'<div class="mpt-trend mpt-trend--idea"><b>💡 {html.escape(idea["title"])}</b>'
+                f'<div class="mpt-trend mpt-trend--idea"><b>{icons.svg("lightbulb")}{html.escape(idea["title"])}</b>'
                 f'<span>{html.escape(idea["premise"])}</span></div>',
                 unsafe_allow_html=True,
             )

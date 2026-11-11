@@ -26,7 +26,7 @@ import streamlit as st
 from app.config import config
 from app.models.llm_provider import get_llm_provider
 from app.services import channels, llm
-from webui import jobs
+from webui import icons, jobs
 
 ACTIVE = "active_channel"  # the channel the studio and the stories write for
 SWITCHER = "workspace_channel_pick"
@@ -46,8 +46,9 @@ def note(text: str) -> None:
     st.markdown(f'<div class="mpt-empty-note">{html.escape(text)}</div>', unsafe_allow_html=True)
 
 
-def card_title(text: str) -> None:
-    st.markdown(f'<div class="mpt-card-title">{html.escape(text)}</div>', unsafe_allow_html=True)
+def card_title(text: str, icon: str | None = None) -> None:
+    mark = icons.svg(icon, 1.2) if icon else ""
+    st.markdown(f'<div class="mpt-card-title">{mark}{html.escape(text)}</div>', unsafe_allow_html=True)
 
 
 def _labels(items: list[dict]) -> list[str]:
@@ -191,6 +192,7 @@ def render_bible(tr, channel: dict) -> None:
         st.button(
             tr("Channel Save") if changed else tr("Channel Saved"), key="channel_save", type="primary",
             use_container_width=True, disabled=not changed, on_click=_save_bible, args=(cid,),
+            icon=None if changed else ":material/check:",
         )
         flash = st.session_state.pop("channel_flash", None)
         if flash:
@@ -236,11 +238,12 @@ def render_places(tr, channel: dict) -> None:
         for place in channel["places"]:
             row = st.columns([8, 1], vertical_alignment="top")
             row[0].markdown(
-                f'<div class="mpt-episode"><b>📍 {html.escape(place["name"])}</b>'
+                f'<div class="mpt-episode"><b>{icons.svg("location_on")}{html.escape(place["name"])}</b>'
                 f'<p>{html.escape(place.get("description") or "")}</p></div>',
                 unsafe_allow_html=True,
             )
-            if row[1].button("✕", key=f"place-del-{place['id']}", help=tr("Channel Place Remove")):
+            if row[1].button("", icon=":material/close:", key=f"place-del-{place['id']}",
+                             help=tr("Channel Place Remove")):
                 channels.remove_place(cid, place["id"])
                 st.rerun()
 
@@ -299,13 +302,14 @@ def render_sources(tr, channel: dict) -> None:
             note(tr("Channel Sources Empty"))
         for document in channel["documents"]:
             row = st.columns([8, 1], vertical_alignment="center")
-            icon = "🎬" if document.get("kind") == "video" else "📄"
+            icon = icons.svg("movie" if document.get("kind") == "video" else "description")
             row[0].markdown(
-                f'<div class="mpt-doc"><b>{icon} {html.escape(document["name"])}</b>'
+                f'<div class="mpt-doc"><b>{icon}{html.escape(document["name"])}</b>'
                 f'<span>{document["chars"]:,} {html.escape(tr("Channel Characters"))}</span></div>',
                 unsafe_allow_html=True,
             )
-            if row[1].button("✕", key=f"channel-doc-del-{document['id']}", help=tr("Channel Remove Document")):
+            if row[1].button("", icon=":material/close:", key=f"channel-doc-del-{document['id']}",
+                             help=tr("Channel Remove Document")):
                 channels.remove_document(cid, document["id"])
                 st.rerun()
 
@@ -475,17 +479,18 @@ def render_memory(tr, channel: dict) -> None:
         episodes = list(reversed(channel.get("episodes") or []))
         if not episodes:
             note(tr("Channel Memory Empty"))
-        icons = {"story": "📖", "video": "🎬", "manual": "✍️"}
+        kinds = {"story": "auto_stories", "video": "movie", "manual": "edit_note"}
         for episode in episodes[:40]:
             row = st.columns([8, 1], vertical_alignment="top")
             cast = f' · {html.escape(", ".join(episode["characters"]))}' if episode.get("characters") else ""
             row[0].markdown(
-                f'<div class="mpt-episode"><b>{icons.get(episode.get("kind"), "•")} '
+                f'<div class="mpt-episode"><b>{icons.svg(kinds.get(episode.get("kind"), "draft"))}'
                 f'{html.escape(episode.get("title") or "")}</b><small>{cast}</small>'
                 f'<p>{html.escape(episode.get("summary") or "")}</p></div>',
                 unsafe_allow_html=True,
             )
-            if row[1].button("✕", key=f"episode-del-{episode['id']}", help=tr("Channel Forget Episode")):
+            if row[1].button("", icon=":material/close:", key=f"episode-del-{episode['id']}",
+                             help=tr("Channel Forget Episode")):
                 channels.remove_episode(cid, episode["id"])
                 st.rerun()
     with form:

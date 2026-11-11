@@ -96,7 +96,7 @@ def _render_login_controls(tr):
                 st.caption(tr("chatgpt.oauth.account"))
                 st.text(details["email"] or profiles.get(details["active"], "ChatGPT"))
                 if details["authorized"]:
-                    st.caption(":green[●] " + tr("chatgpt.oauth.connected"))
+                    st.caption(":material/check_circle: " + tr("chatgpt.oauth.connected"))
             # Keep controls in the dialog's DOM tree. A portalled popover
             # inside st.dialog can look clickable while the modal treats it as inert.
             if actions.button(

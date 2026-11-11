@@ -8,12 +8,14 @@ bottom where clips are dragged to reorder and clicked to select.
 from __future__ import annotations
 
 import html
+import json
 import os
 
 import streamlit as st
 
 from app.services import editor
 from app.utils import utils
+from webui import icons
 
 TIMELINE_PX_PER_SECOND = 56
 
@@ -310,13 +312,13 @@ _MONITOR = st.components.v2.component(
                 <div class="mon-badge"></div>
             </div>
             <div class="mon-controls">
-                <button class="mon-play" type="button" aria-label="Play">▶</button>
+                <button class="mon-play" type="button" aria-label="Play">__PLAY__</button>
                 <span class="mon-time">0:00.0</span>
                 <div class="mon-bar"><i></i></div>
             </div>
             <audio class="mon-audio" preload="auto"></audio>
         </div>
-    """,
+    """.replace("__PLAY__", icons.svg("play_arrow", 1.5)),
     css="""
         .mon { display: flex; flex-direction: column; align-items: center; gap: 10px;
                font-family: var(--st-font, Inter, sans-serif); color: #ededf0; }
@@ -332,8 +334,9 @@ _MONITOR = st.components.v2.component(
         .mon-badge { position: absolute; top: 10px; left: 10px; padding: 3px 9px; border-radius: 999px;
                background: rgba(200,255,46,.9); color: #0b0b0e; font-size: 11px; font-weight: 700; }
         .mon-controls { display: flex; align-items: center; gap: 10px; width: min(100%, 420px); }
-        .mon-play { width: 38px; height: 38px; border-radius: 50%; border: 0; cursor: pointer;
-               background: #c8ff2e; color: #0b0b0e; font-size: 15px; font-weight: 800; }
+        .mon-play { display: grid; place-items: center; width: 38px; height: 38px; padding: 0;
+               border-radius: 50%; border: 0; cursor: pointer; background: #c8ff2e; color: #0b0b0e; }
+        .mon-play svg { width: 24px; height: 24px; }
         .mon-time { font-size: 12px; font-variant-numeric: tabular-nums; color: #c4c4cc; min-width: 52px; }
         .mon-bar { position: relative; flex: 1; height: 6px; border-radius: 6px; cursor: pointer;
                background: rgba(255,255,255,.12); overflow: hidden; }
@@ -349,6 +352,8 @@ _MONITOR = st.components.v2.component(
             const audio = root.querySelector(".mon-audio");
             const caption = root.querySelector(".mon-cap");
             const playButton = root.querySelector(".mon-play");
+            const ICON_PLAY = __PLAY_JSON__;
+            const ICON_PAUSE = __PAUSE_JSON__;
             const timeLabel = root.querySelector(".mon-time");
             const bar = root.querySelector(".mon-bar");
             const fill = bar.querySelector("i");
@@ -416,14 +421,14 @@ _MONITOR = st.components.v2.component(
                 clockBase = t;
                 clockStart = performance.now();
                 syncAudio();
-                playButton.textContent = "❚❚";
+                playButton.innerHTML = ICON_PAUSE;
             }
             function pause() {
                 t = now();
                 playing = false;
                 audio.pause();
                 videos.forEach((video) => video.pause());
-                playButton.textContent = "▶";
+                playButton.innerHTML = ICON_PLAY;
             }
             function seek(time) {
                 t = Math.max(0, Math.min(time, total));
@@ -466,7 +471,7 @@ _MONITOR = st.components.v2.component(
                 if (window.__mptEditorClock === clock) window.__mptEditorClock = null;
             };
         }
-    """,
+    """.replace("__PLAY_JSON__", json.dumps(icons.svg("play_arrow", 1.5))).replace("__PAUSE_JSON__", json.dumps(icons.svg("pause", 1.5))),
 )
 
 
@@ -614,7 +619,7 @@ def _render_header(project: dict, tr) -> None:
         )
         # Every edit is saved as it happens, so there is no Save button.
         st.markdown(
-            f'<span class="mpt-tag mpt-tag--ghost">✓ {html.escape(tr("Editor Saved Auto"))}</span>',
+            f'<span class="mpt-tag mpt-tag--ghost">{icons.svg("check_circle", 1.05)}{html.escape(tr("Editor Saved Auto"))}</span>',
             unsafe_allow_html=True,
         )
         st.button(

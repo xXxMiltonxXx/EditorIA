@@ -18,7 +18,7 @@ def render_chatgpt_model_selector(current_model, tr, *, on_change=None):
             return current_model
         field, action = st.columns([1, 0.13], vertical_alignment="bottom")
         refresh = action.button(
-            "↻", help=tr("chatgpt.models.refresh"), key="chatgpt_models_refresh"
+            "", icon=":material/refresh:", help=tr("chatgpt.models.refresh"), key="chatgpt_models_refresh"
         )
         catalog = chatgpt_models.get_catalog(force_refresh=refresh)
     except chatgpt_oauth.ChatGPTError as error:

@@ -9,7 +9,7 @@ from app.services import channels
 from app.services import material as _material  # noqa: F401  (loads moviepy first)
 
 WEBUI_MAIN = Path(__file__).parent.parent.parent / "webui" / "Main.py"
-STORIES = "📺 Channels: stories & characters"
+STORIES = ":material/live_tv: Channels: stories & characters"
 
 
 def _app(query: dict | None = None) -> AppTest:

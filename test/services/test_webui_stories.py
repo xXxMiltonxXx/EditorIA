@@ -20,7 +20,7 @@ def test_stories_mode_opens_and_paid_actions_need_a_connection():
         app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
         app.session_state["ui_language"] = "en"
         app.run()
-        app.session_state["app_mode_pick"] = "📺 Channels: stories & characters"
+        app.session_state["app_mode_pick"] = ":material/live_tv: Channels: stories & characters"
         app.run()
         assert not app.exception
         write = next(button for button in app.button if button.key == "story_write")
