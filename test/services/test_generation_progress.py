@@ -377,6 +377,8 @@ def test_browser_refresh_recovers_busy_job_and_displays_current_phase(isolated_j
     with patch.object(config, "try_save_config", return_value=True):
         for _ in range(2):
             app = AppTest.from_file(str(entry), default_timeout=60)
+            # A subject keeps the button enabled when idle, so "disabled" only means busy.
+            app.session_state["video_subject"] = "coffee"
             app.query_params["generation_task"] = job
             app.run()
             assert not app.exception
@@ -406,6 +408,8 @@ def test_persisted_processing_job_can_be_untracked_after_service_restart(isolate
     entry = Path(__file__).resolve().parents[2]/"webui"/"Main.py"
     with patch.object(config, "try_save_config", return_value=True):
         app = AppTest.from_file(str(entry), default_timeout=60)
+        # A subject keeps the button enabled when idle, so "disabled" only means busy.
+        app.session_state["video_subject"] = "coffee"
         app.query_params["generation_task"] = job
         app.run()
         assert not app.exception

@@ -343,6 +343,62 @@ def _thumbnail_data_uri(task_id: str, source: str, at: float, height: int, _vers
         return "data:image/jpeg;base64," + base64.b64encode(handle.read()).decode()
 
 
+_PROXY_SIZES = {"9:16": (360, 640), "16:9": (640, 360), "1:1": (480, 480)}
+
+
+def proxy(task_id: str, source: str, start: float, end: float, aspect: str = "9:16") -> str:
+    """
+    Small, cropped copy of one clip segment for the live preview ('' on failure).
+
+    The browser plays these instead of the 4K sources: a few hundred KB each,
+    already cut to the segment and framed like the final video. Cached on disk
+    by source, segment and aspect, so each one is made once.
+    """
+    width, height = _PROXY_SIZES.get(str(aspect), _PROXY_SIZES["9:16"])
+    folder = os.path.join(_task_dir(task_id), "proxies")
+    os.makedirs(folder, exist_ok=True)
+    key = hashlib.sha1(
+        f"{source}|{start:.3f}|{end:.3f}|{width}x{height}|{_file_version(source)}".encode()
+    ).hexdigest()[:20]
+    target = os.path.join(folder, f"{key}.mp4")
+    if os.path.isfile(target) and os.path.getsize(target) > 0:
+        return target
+    temporary = f"{target}.part.mp4"
+    try:
+        subprocess.run(
+            [
+                video.get_ffmpeg_binary(), "-y", "-v", "error",
+                "-ss", f"{max(0.0, start):.3f}", "-t", f"{max(0.1, end - start):.3f}",
+                "-i", source,
+                "-vf", f"scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},fps=30",
+                "-an", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "30",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", temporary,
+            ],
+            capture_output=True,
+            timeout=120,
+            check=True,
+        )
+        os.replace(temporary, target)
+    except (OSError, subprocess.SubprocessError) as exc:
+        logger.warning(f"preview proxy failed for {source}: {exc}")
+        if os.path.exists(temporary):
+            os.remove(temporary)
+        return ""
+    return target
+
+
+def timeline_layout(clips: list[dict], overlap: float) -> list[dict]:
+    """Where each clip sits on the video timeline (the same for preview and ruler)."""
+    layout = []
+    cursor = 0.0
+    for index, clip in enumerate(clips):
+        duration = float(clip["end"]) - float(clip["start"])
+        layout.append({"start": round(cursor, 3), "duration": round(duration, 3)})
+        cursor += duration - (overlap if index < len(clips) - 1 else 0.0)
+    return layout
+
+
 def candidate_sources(project: dict) -> list[str]:
     """Footage already on disk for this task: downloaded material and used clips."""
     if "downloaded" in project:

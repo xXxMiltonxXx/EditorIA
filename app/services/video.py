@@ -29,6 +29,8 @@ from moviepy import (
     VideoClip,
     VideoFileClip,
     afx,
+    concatenate_videoclips,
+    vfx,
 )
 from moviepy.video.tools.subtitles import SubtitlesClip
 from PIL import Image, ImageColor, ImageDraw, ImageFont, ImageOps
@@ -2169,6 +2171,31 @@ def _apply_bgm_ducking(bgm_clip, voice_clip, volume: float):
     return bgm_clip.transform(duck, keep_duration=True)
 
 
+_END_TAIL_SECONDS = 1.2
+_END_FADE_SECONDS = 0.9
+
+
+def _with_ending_room(video_clip, narration_duration: float):
+    """
+    Make the video last a moment longer than the narration.
+
+    The joined footage stops with the last word, so the video used to cut off
+    mid-breath. Holding the last frame for the tail gives the fade-out room.
+    """
+    target = float(narration_duration) + _END_TAIL_SECONDS
+    missing = target - float(video_clip.duration or 0)
+    if missing <= 0.05:
+        return video_clip.with_duration(min(video_clip.duration, target))
+    try:
+        last_frame = video_clip.get_frame(max(0.0, video_clip.duration - 0.05))
+        hold = ImageClip(last_frame).with_duration(missing)
+        return concatenate_videoclips([video_clip, hold])
+    except Exception as exc:
+        # An ending is decoration: never fail the render for it.
+        logger.warning(f"could not add the ending hold: {exc}")
+        return video_clip
+
+
 def generate_video(
     video_path: str,
     audio_path: str,
@@ -2453,7 +2480,7 @@ def generate_video(
             _open_video_clip_quietly(video_path)
         )
         voice_source_clip = clip_stack.enter_context(AudioFileClip(audio_path))
-        video_clip = source_video_clip
+        video_clip = _with_ending_room(source_video_clip, voice_source_clip.duration)
         audio_clip = voice_source_clip.with_effects(
             [afx.MultiplyVolume(1.0 if params.voice_volume is None else params.voice_volume)]
         )
@@ -2597,6 +2624,8 @@ def generate_video(
                     f"file={bgm_file}"
                 )
 
+        # A short fade to black after the last word, instead of a hard cut.
+        video_clip = video_clip.with_effects([vfx.FadeOut(_END_FADE_SECONDS)])
         final_video_clip = video_clip.with_audio(audio_clip)
         clip_stack.callback(final_video_clip.close)
         # 显式沿用输入音频的采样率；如果取不到，再回退 MoviePy 默认的 44100Hz。

@@ -365,7 +365,8 @@ class TestVideoService(unittest.TestCase):
                 )
 
         self.assertIsNone(rendered["mask"])
-        self.assertEqual(rendered["duration"], 2)
+        # The 2 s narration plus the ending tail that holds the last frame.
+        self.assertAlmostEqual(rendered["duration"], 2 + vd._END_TAIL_SECONDS)
         self.assertTrue((rendered["plain"] == source_color).all())
         self.assertFalse((rendered["captioned"] == source_color).all())
         self.assertEqual(rendered["captioned"][0, 0].tolist(), source_color)

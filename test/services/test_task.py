@@ -88,6 +88,7 @@ class TestTaskService(unittest.TestCase):
             paragraph_number=2,
             video_script_prompt="语气轻松",
             custom_system_prompt="Only write short narration.",
+            target_seconds=0,
         )
 
     def test_generate_final_videos_forwards_clip_speed_and_fit_mode(self):

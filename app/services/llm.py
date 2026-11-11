@@ -87,6 +87,14 @@ def is_default_script_system_prompt(prompt: str) -> bool:
     )
 
 
+# Neural TTS voices read about 2.5 words per second at normal speed.
+WORDS_PER_SECOND = 2.5
+
+
+def words_for_seconds(seconds: float) -> int:
+    return max(8, int(round(float(seconds) * WORDS_PER_SECOND)))
+
+
 HOOK_TITLE_MAX_WORDS = 6
 # Models often go a word or two over; a cut title reads worse than a long one,
 # so anything up to this size is kept whole and longer replies are asked again.
@@ -901,6 +909,7 @@ def build_script_prompt(
     paragraph_number: int = 1,
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
+    target_seconds: int = 0,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -921,6 +930,12 @@ def build_script_prompt(
 - video subject: {video_subject}
 - number of paragraphs: {paragraph_number}
 """.rstrip()
+    if target_seconds and target_seconds > 0:
+        prompt += (
+            f"\n- target length: about {words_for_seconds(target_seconds)} words in total, "
+            f"so the narration lasts about {int(target_seconds)} seconds. "
+            "Respect this length: never much shorter, never much longer."
+        )
     if language:
         prompt += f"\n- language: {language}"
     if video_script_prompt:
@@ -940,6 +955,7 @@ def generate_script(
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
     app_config=None,
+    target_seconds: int = 0,
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -954,6 +970,7 @@ def generate_script(
         paragraph_number=paragraph_number,
         video_script_prompt=video_script_prompt,
         custom_system_prompt=custom_system_prompt,
+        target_seconds=target_seconds,
     )
     final_script = ""
     logger.info(

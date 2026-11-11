@@ -177,6 +177,8 @@ class VideoParams(BaseModel):
     stroke_width: float = Field(default=1.5, ge=0, allow_inf_nan=False)
     n_threads: Optional[int] = 2
     paragraph_number: int = Field(default=1, ge=1, le=10)
+    # Target narration length in seconds; 0 keeps the paragraph count only.
+    video_duration_target: int = Field(default=0, ge=0, le=600)
     video_script_prompt: str = Field(default="", max_length=2000)
     custom_system_prompt: str = Field(default="", max_length=8000)
 

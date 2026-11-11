@@ -317,6 +317,41 @@ div[class*="st-key-main_settings_grid"] {
     font-size: 1rem !important;
 }
 
+/* --- Stories --------------------------------------------------------------- */
+
+.st-key-app_mode_pick {
+    margin: 0.2rem 0 0.4rem;
+}
+
+.st-key-story_characters,
+.st-key-story_board,
+.st-key-story_side {
+    border: 1px solid var(--mpt-line) !important;
+    border-radius: 20px !important;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82)) !important;
+    box-shadow: 0 30px 60px -40px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    padding: 1rem 1.1rem 1.1rem !important;
+    animation: mpt-rise 0.8s var(--mpt-ease) both;
+}
+
+div[class*="st-key-scene-"] {
+    border-color: var(--mpt-line) !important;
+    border-radius: 16px !important;
+    background: rgba(255, 255, 255, 0.02) !important;
+}
+
+.mpt-scene-empty {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 9 / 16;
+    border: 1px dashed var(--mpt-line-strong);
+    border-radius: 12px;
+    color: #5d5d66;
+    font-family: "Space Grotesk", monospace;
+    font-size: 1.6rem;
+    font-weight: 700;
+}
+
 /* --- Edit mode ------------------------------------------------------------ */
 
 .st-key-editor_header {
@@ -874,7 +909,8 @@ button[kind="primary"]:not(:disabled):hover {
     pointer-events: none;
 }
 
-/* Disabled means "not possible yet": no glow, no sweep, clearly off. */
+/* Disabled means "not possible yet": no glow, no sweep, clearly off, still readable. */
+button[kind="primary"]:disabled,
 .st-key-generate_video_button button:disabled,
 .st-key-editor_render button:disabled {
     background: rgba(255, 255, 255, 0.06) !important;
@@ -883,6 +919,7 @@ button[kind="primary"]:not(:disabled):hover {
     cursor: not-allowed;
 }
 
+button[kind="primary"]:disabled p,
 .st-key-generate_video_button button:disabled p,
 .st-key-editor_render button:disabled p {
     color: var(--mpt-muted) !important;

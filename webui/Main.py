@@ -5793,6 +5793,7 @@ def _render_local_script_generation(params):
                 video_script_prompt=params.video_script_prompt,
                 custom_system_prompt=params.custom_system_prompt,
                 app_config=app_config_snapshot,
+                target_seconds=params.video_duration_target,
             )
             if not script:
                 # No keyword request for a script that was not generated.
@@ -6188,6 +6189,23 @@ def _render_script_settings(panel, params):
             )
             params.video_language = selected_language_code
             _set_runtime_config("ui", "video_language", params.video_language)
+
+            # How long the video should be: the script is written to that length.
+            duration_options = [0, 15, 30, 45, 60, 90, 120]
+            # Labels are resolved now: format_func may run outside the page script.
+            duration_labels = {
+                value: tr("Duration Auto") if not value else f"{value} s"
+                for value in duration_options
+            }
+            params.video_duration_target = stable_selectbox(
+                tr("Video Duration Target"),
+                options=duration_options,
+                default_value=_saved_ui_choice("video_duration_target", duration_options, 0),
+                key="video_duration_target_select",
+                format_func=duration_labels.get,
+                help=tr("Video Duration Target Help"),
+            )
+            _set_runtime_config("ui", "video_duration_target", params.video_duration_target)
 
             # 使用带 key 的局部容器限定折叠入口样式，保持 expander 的原生交互，
             # 同时避免样式误伤页面顶部的“基础设置”等其他折叠区域。
@@ -9833,6 +9851,17 @@ def _render_application():
 
     _render_top_bar()
     _mount_motion()
+
+    # Two workspaces: stock-footage videos, and stories with recurring characters.
+    modes = [tr("Mode Clips"), tr("Mode Stories")]
+    mode = st.segmented_control(
+        "Mode", modes, default=modes[0], key="app_mode_pick", label_visibility="collapsed"
+    )
+    if mode == modes[1]:
+        from webui import story_view
+
+        story_view.render_stories(tr)
+        return
 
     if st.session_state.get("settings_dialog_open", False):
         _render_settings_dialog()

@@ -59,7 +59,9 @@ def test_edit_button_opens_the_editor_and_back_returns(editor_app):
     assert not app.exception
     assert app.session_state["editor_task_id"] == "edit-me"
     assert any(button.key == "editor_render" for button in app.button)
-    assert len(app.get("video")) >= 1
+    # The live monitor plays small copies of the edited clips, one per clip.
+    proxies = list((task_dir / "proxies").glob("*.mp4"))
+    assert len(proxies) == 2 and all(path.stat().st_size > 0 for path in proxies)
 
     # Nothing edited yet: rendering again would only repeat the same video.
     assert _button(app, "editor_render").disabled

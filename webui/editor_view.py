@@ -117,13 +117,10 @@ _TIMELINE = st.components.v2.component(
             const timeLabel = parentElement.querySelector(".tl-time");
             parentElement.querySelector(".tl-hint").textContent = data.hint;
 
-            // Clip start times on the rendered video: crossfades overlap each join.
-            const starts = [];
-            let cursor = 0;
-            data.clips.forEach((clip, index) => {
-                starts.push(cursor);
-                cursor += clip.duration - (index < data.clips.length - 1 ? overlap : 0);
-            });
+            // Clip positions come from Python, the same ones the monitor plays.
+            const starts = data.layout.map((item) => item.start);
+            const last = data.layout[data.layout.length - 1];
+            const cursor = last ? last.start + last.duration : 0;
             const total = Math.max(cursor, ...data.subtitles.map((cue) => cue.end), 1);
 
             ruler.replaceChildren();
@@ -136,11 +133,24 @@ _TIMELINE = st.components.v2.component(
                 ruler.appendChild(tick);
             }
 
-            const monitorVideo = () => document.querySelector(".st-key-editor_monitor video");
+            // One clock for the whole editor: the live monitor when it is on,
+            // otherwise the player of the last render.
+            const clock = () => {
+                const live = window.__mptEditorClock;
+                if (live && live.active) return live;
+                const video = document.querySelector(".st-key-editor_monitor video");
+                if (!video) return null;
+                return {
+                    time: () => video.currentTime || 0,
+                    seek: (seconds) => { video.currentTime = seconds; },
+                    playing: () => !video.paused,
+                    pause: () => video.pause(),
+                };
+            };
             const seek = (seconds) => {
-                const video = monitorVideo();
                 const clamped = Math.max(0, Math.min(seconds, total));
-                if (video) video.currentTime = clamped;
+                const current = clock();
+                if (current) current.seek(clamped);
                 place(clamped);
             };
 
@@ -245,8 +255,8 @@ _TIMELINE = st.components.v2.component(
             const startScrub = (event) => {
                 scrubbing = true;
                 event.target.setPointerCapture && event.target.setPointerCapture(event.pointerId);
-                const video = monitorVideo();
-                if (video && !video.paused) video.pause();
+                const current = clock();
+                if (current && current.playing()) current.pause();
                 seek(secondsAt(event.clientX));
             };
             const moveScrub = (event) => { if (scrubbing) seek(secondsAt(event.clientX)); };
@@ -259,11 +269,12 @@ _TIMELINE = st.components.v2.component(
             // Follow the video while it plays; keep the playhead in view.
             let frame = 0;
             const follow = () => {
-                const video = monitorVideo();
-                if (video && !scrubbing) {
-                    place(video.currentTime || 0);
-                    if (!video.paused) {
-                        const x = labelWidth + video.currentTime * pps;
+                const current = clock();
+                if (current && !scrubbing) {
+                    const seconds = current.time();
+                    place(seconds);
+                    if (current.playing()) {
+                        const x = labelWidth + seconds * pps;
                         const left = scroller.scrollLeft;
                         if (x < left + 80 || x > left + scroller.clientWidth - 80) {
                             scroller.scrollLeft = Math.max(0, x - scroller.clientWidth / 3);
@@ -279,6 +290,180 @@ _TIMELINE = st.components.v2.component(
                 cancelAnimationFrame(frame);
                 window.removeEventListener("pointermove", moveScrub);
                 window.removeEventListener("pointerup", endScrub);
+            };
+        }
+    """,
+)
+
+# Live preview: plays the edited timeline in the browser, with no render.
+# It owns the editor clock (window.__mptEditorClock); the timeline reads and
+# moves that clock, so the playhead, the picture and the selection always
+# agree with each other.
+_MONITOR = st.components.v2.component(
+    "mpt_monitor",
+    html="""
+        <div class="mon">
+            <div class="mon-screen">
+                <video class="mon-video a on" muted playsinline preload="auto"></video>
+                <video class="mon-video b" muted playsinline preload="auto"></video>
+                <div class="mon-cap"></div>
+                <div class="mon-badge"></div>
+            </div>
+            <div class="mon-controls">
+                <button class="mon-play" type="button" aria-label="Play">▶</button>
+                <span class="mon-time">0:00.0</span>
+                <div class="mon-bar"><i></i></div>
+            </div>
+            <audio class="mon-audio" preload="auto"></audio>
+        </div>
+    """,
+    css="""
+        .mon { display: flex; flex-direction: column; align-items: center; gap: 10px;
+               font-family: var(--st-font, Inter, sans-serif); color: #ededf0; }
+        .mon-screen { position: relative; height: min(56vh, 620px); aspect-ratio: var(--ratio, 9 / 16);
+               max-width: 100%; border-radius: 14px; overflow: hidden; background: #000;
+               box-shadow: 0 30px 60px -20px rgba(0,0,0,0.9), 0 0 0 1px rgba(255,255,255,0.08); }
+        .mon-video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+               opacity: 0; transition: opacity .12s linear; }
+        .mon-video.on { opacity: 1; }
+        .mon-cap { position: absolute; left: 6%; right: 6%; bottom: 22%; text-align: center;
+               font-weight: 800; font-size: clamp(13px, 2.2vh, 20px); line-height: 1.25; color: #fff;
+               text-shadow: 0 2px 0 #000, 0 0 8px rgba(0,0,0,.9); }
+        .mon-badge { position: absolute; top: 10px; left: 10px; padding: 3px 9px; border-radius: 999px;
+               background: rgba(200,255,46,.9); color: #0b0b0e; font-size: 11px; font-weight: 700; }
+        .mon-controls { display: flex; align-items: center; gap: 10px; width: min(100%, 420px); }
+        .mon-play { width: 38px; height: 38px; border-radius: 50%; border: 0; cursor: pointer;
+               background: #c8ff2e; color: #0b0b0e; font-size: 15px; font-weight: 800; }
+        .mon-time { font-size: 12px; font-variant-numeric: tabular-nums; color: #c4c4cc; min-width: 52px; }
+        .mon-bar { position: relative; flex: 1; height: 6px; border-radius: 6px; cursor: pointer;
+               background: rgba(255,255,255,.12); overflow: hidden; }
+        .mon-bar i { position: absolute; inset: 0; background: #c8ff2e; transform-origin: left;
+               transform: scaleX(0); }
+    """,
+    js="""
+        export default function(component) {
+            const { data, parentElement } = component;
+            const root = parentElement.querySelector(".mon");
+            const screen = root.querySelector(".mon-screen");
+            const videos = [...root.querySelectorAll(".mon-video")];
+            const audio = root.querySelector(".mon-audio");
+            const caption = root.querySelector(".mon-cap");
+            const playButton = root.querySelector(".mon-play");
+            const timeLabel = root.querySelector(".mon-time");
+            const bar = root.querySelector(".mon-bar");
+            const fill = bar.querySelector("i");
+            root.querySelector(".mon-badge").textContent = data.badge;
+            screen.style.setProperty("--ratio", data.ratio);
+            const clips = data.clips;
+            const total = Math.max(0.1, data.total);
+            if (audio.getAttribute("src") !== data.audio) audio.setAttribute("src", data.audio);
+
+            // Survive reruns: an edit redraws the component but keeps the position.
+            const saved = window.__mptMonitorState || {};
+            let t = Math.min(saved.t || 0, total);
+            let playing = false;
+            let clockStart = 0, clockBase = 0;
+            const loaded = [-1, -1];
+            let active = 0;
+
+            const now = () => playing ? Math.min(total, clockBase + (performance.now() - clockStart) / 1000) : t;
+            const clipAt = (time) => Math.max(0, clips.findLastIndex((clip) => clip.start <= time + 1e-3));
+            const format = (s) => Math.floor(s / 60) + ":" + (s % 60).toFixed(1).padStart(4, "0");
+
+            function load(slot, index) {
+                if (loaded[slot] === index || !clips[index]) return;
+                loaded[slot] = index;
+                videos[slot].src = clips[index].url;
+                videos[slot].load();
+            }
+            function show(index, time) {
+                if (!clips[index]) return;
+                let slot = loaded.indexOf(index);
+                if (slot < 0) { slot = 1 - active; load(slot, index); }
+                if (slot !== active) {
+                    videos[active].classList.remove("on");
+                    videos[active].pause();
+                    videos[slot].classList.add("on");
+                    active = slot;
+                }
+                const video = videos[active];
+                const local = Math.max(0, Math.min(time - clips[index].start, clips[index].duration - 0.04));
+                if (Math.abs((video.currentTime || 0) - local) > 0.25 && video.readyState >= 1) {
+                    try { video.currentTime = local; } catch (error) {}
+                }
+                if (playing && video.paused) video.play().catch(() => {});
+                if (!playing && !video.paused) video.pause();
+                const next = index + 1;
+                if (next < clips.length && loaded[1 - active] !== next) load(1 - active, next);
+            }
+            function draw(time) {
+                show(clipAt(time), time);
+                const cue = data.subtitles.find((item) => item.start <= time && time < item.end);
+                const text = cue ? cue.text : "";
+                if (caption.textContent !== text) caption.textContent = text;
+                timeLabel.textContent = format(time);
+                fill.style.transform = "scaleX(" + (time / total) + ")";
+            }
+            function syncAudio() {
+                const length = audio.duration || 0;
+                if (t >= length) { if (!audio.paused) audio.pause(); return; }
+                if (Math.abs(audio.currentTime - t) > 0.2) audio.currentTime = t;
+                if (audio.paused) audio.play().catch(() => {});
+            }
+            function play() {
+                if (t >= total - 0.05) t = 0;
+                playing = true;
+                clockBase = t;
+                clockStart = performance.now();
+                syncAudio();
+                playButton.textContent = "❚❚";
+            }
+            function pause() {
+                t = now();
+                playing = false;
+                audio.pause();
+                videos.forEach((video) => video.pause());
+                playButton.textContent = "▶";
+            }
+            function seek(time) {
+                t = Math.max(0, Math.min(time, total));
+                if (playing) { clockBase = t; clockStart = performance.now(); syncAudio(); }
+                else if (audio.duration && t < audio.duration) audio.currentTime = t;
+                draw(t);
+            }
+
+            let frame = 0;
+            const tick = () => {
+                if (playing) {
+                    t = now();
+                    if (t >= total) { t = total; pause(); }
+                    else syncAudio();
+                }
+                draw(t);
+                window.__mptMonitorState = { t };
+                frame = requestAnimationFrame(tick);
+            };
+
+            playButton.onclick = () => (playing ? pause() : play());
+            bar.onclick = (event) => {
+                const rect = bar.getBoundingClientRect();
+                seek(((event.clientX - rect.left) / rect.width) * total);
+            };
+            const clock = {
+                active: true,
+                time: () => t,
+                seek,
+                playing: () => playing,
+                pause,
+            };
+            window.__mptEditorClock = clock;
+            load(0, clipAt(t));
+            frame = requestAnimationFrame(tick);
+
+            return () => {
+                cancelAnimationFrame(frame);
+                pause();
+                if (window.__mptEditorClock === clock) window.__mptEditorClock = null;
             };
         }
     """,
@@ -550,14 +735,85 @@ def _show_render_status(task_id: str, tr) -> None:
         st.rerun(scope="app")
 
 
+def _media_url(path: str, mimetype: str, coordinates: str) -> str:
+    """Serve a local file to the browser through Streamlit's media store."""
+    from streamlit import runtime
+
+    return runtime.get_instance().media_file_mgr.add(path, mimetype, coordinates)
+
+
+def _layout(project: dict) -> list[dict]:
+    durations = [{"duration": clip["end"] - clip["start"]} for clip in project["clips"]]
+    return editor.timeline_layout(project["clips"], _crossfade_overlap(project, durations))
+
+
+def _proxies(project: dict) -> list[str]:
+    """Preview copies of every clip, made in parallel the first time only."""
+    from concurrent.futures import ThreadPoolExecutor
+
+    aspect = project.get("params", {}).get("video_aspect") or "9:16"
+    jobs = [(clip["source"], clip["start"], clip["end"]) for clip in project["clips"]]
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        return list(
+            pool.map(lambda job: editor.proxy(project["task_id"], job[0], job[1], job[2], aspect), jobs)
+        )
+
+
+def _render_live_preview(project: dict, tr) -> None:
+    folder = os.path.join(utils.task_dir(), project["task_id"])
+    with st.spinner(tr("Editor Preparing Preview")):
+        proxies = _proxies(project)
+    layout = _layout(project)
+    clips = [
+        {
+            "url": _media_url(path, "video/mp4", f"editor-proxy-{index}") if path else "",
+            "start": place["start"],
+            "duration": place["duration"],
+        }
+        for index, (path, place) in enumerate(zip(proxies, layout))
+    ]
+    narration = os.path.join(folder, "audio.mp3")
+    subtitles = project.get("subtitles") or []
+    total = max(
+        (clips[-1]["start"] + clips[-1]["duration"]) if clips else 0,
+        max((cue["end"] for cue in subtitles), default=0),
+    )
+    aspect = project.get("params", {}).get("video_aspect") or "9:16"
+    width, height = (int(part) for part in aspect.split(":")) if ":" in aspect else (9, 16)
+    _MONITOR(
+        key="editor_live",
+        data={
+            "clips": clips,
+            "audio": _media_url(narration, "audio/mpeg", "editor-narration") if os.path.isfile(narration) else "",
+            "subtitles": subtitles,
+            "total": total,
+            "ratio": f"{width} / {height}",
+            "badge": tr("Editor Live Badge"),
+        },
+    )
+
+
 def _render_monitor(project: dict, tr) -> None:
     st.markdown(
         '<div class="mpt-monitor-head"><span class="mpt-rec"></span>'
         f'<span class="mpt-monitor-head__title">{tr("Monitor Title")}</span></div>',
         unsafe_allow_html=True,
     )
+    live, rendered = tr("Editor Mode Live"), tr("Editor Mode Render")
+    mode = st.segmented_control(
+        tr("Monitor Title"), [live, rendered], default=live,
+        key="editor_monitor_mode", label_visibility="collapsed",
+    )
+    if mode != rendered:
+        # What you see is the timeline as it is now, edits included.
+        _render_live_preview(project, tr)
+        _render_render_status(project["task_id"], tr)
+        return
+
     final = editor.final_video(project["task_id"], project["index"])
     versions = editor.versions(project["task_id"], project["index"])
+    if editor.has_changes(project):
+        st.caption(tr("Editor Render Outdated"))
     # One player only: the current render, or the version picked below.
     playing = st.session_state.get("editor_version")
     source = playing if playing in versions else final
@@ -672,6 +928,7 @@ def _render_timeline(project: dict, tr) -> None:
                 max((cue["end"] for cue in subtitles), default=0),
             ),
             "overlap": _crossfade_overlap(project, data_clips),
+            "layout": _layout(project),
             "pxPerSecond": TIMELINE_PX_PER_SECOND,
             "hint": tr("Editor Timeline Hint"),
         },
