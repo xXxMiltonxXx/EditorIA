@@ -26,6 +26,7 @@ import hashlib
 import json
 import mimetypes
 import os
+import re
 import time
 from dataclasses import dataclass
 from typing import Any, Callable
@@ -68,14 +69,15 @@ class VideoModel:
     extra: tuple[tuple[str, object], ...] = ()
 
 
-# Endpoints and parameters from the Higgsfield docs and their OpenAPI file.
+# Endpoints from the Higgsfield docs; parameters as the live API accepts them
+# (its OpenAPI file lists 2K/4K for Soul, the API only takes 720p/1080p).
 IMAGE_MODELS = {
     model.key: model
     for model in (
         ImageModel("soul-v2:1080p", "Soul V2 · 1080p", "higgsfield-ai/soul/v2/standard", "1080p", True),
         ImageModel("soul-v2:720p", "Soul V2 · 720p", "higgsfield-ai/soul/v2/standard", "720p", True),
-        ImageModel("soul:2K", "Soul · 2K", "higgsfield-ai/soul/standard", "2K", False),
-        ImageModel("soul:4K", "Soul · 4K", "higgsfield-ai/soul/standard", "4K", False),
+        ImageModel("soul:1080p", "Soul · 1080p", "higgsfield-ai/soul/standard", "1080p", False),
+        ImageModel("soul:720p", "Soul · 720p", "higgsfield-ai/soul/standard", "720p", False),
     )
 }
 DEFAULT_IMAGE_MODEL = "soul-v2:1080p"
@@ -95,6 +97,35 @@ VIDEO_MODELS = {
 DEFAULT_VIDEO_MODEL = "kling-3-std"
 # A model that Higgsfield answers with one of these is not open to this account.
 _UNAVAILABLE = (404, 423)
+
+
+_RATE = re.compile(r"\$\s*([0-9]+(?:\.[0-9]+)?)")
+
+
+def price_from(result: dict, payload: dict) -> float | None:
+    """USD of a request, from what the estimate endpoint answered.
+
+    Most models answer a total (``usd``). Some answer only their rate per
+    second of video, in words; the total is then that rate times the clip's
+    duration. With several rates in the text the price is left unknown rather
+    than guessed.
+    """
+    try:
+        if result.get("usd") is not None:
+            return float(result["usd"])
+    except (TypeError, ValueError):
+        return None
+    text = str(result.get("pricing_description") or "")
+    if "per video second" not in text.lower():
+        return None
+    rates = _RATE.findall(text.split("Total price")[0])
+    try:
+        seconds = float(payload.get("duration") or 0)
+    except (TypeError, ValueError):
+        return None
+    if len(rates) != 1 or seconds <= 0:
+        return None
+    return round(float(rates[0]) * seconds, 4)
 
 
 def image_model(key: str | None) -> ImageModel:
@@ -205,11 +236,21 @@ def protect_saved_credentials() -> bool:
     return changed
 
 
+# Higgsfield answers 401 only to missing, malformed or invalid credentials. Any
+# other answer of the API (no balance, model closed to the account, a rejected
+# parameter...) comes after the keys were accepted.
+_AUTHENTICATED = (400, 403, 404, 409, 422, 423, 429)
+_UUID = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$", re.IGNORECASE)
+# Invisible characters that come along when copying from a web page.
+_INVISIBLE = re.compile("[\u200b\u200c\u200d\u2060\ufeff\u00a0]")
+
+
 def check_credentials(creds: Credentials, session: requests.Session | None = None) -> tuple[bool | None, str]:
     """Ask Higgsfield whether the keys work, with a free price estimate.
 
-    Returns (True, "") when accepted, (False, reason) when rejected and
-    (None, reason) when it could not be checked (no network, service down).
+    Returns (True, note) when accepted (the note says if the account has no
+    balance), (False, reason) when rejected and (None, reason) when it could
+    not be checked (no network, service down).
     """
     try:
         Client(creds, session)._request(
@@ -217,9 +258,88 @@ def check_credentials(creds: Credentials, session: requests.Session | None = Non
         )
         return True, ""
     except HiggsfieldError as exc:
-        if exc.status in (401, 403):
+        if exc.status == 401:
             return False, str(exc)
+        if exc.status in _AUTHENTICATED:
+            return True, str(exc) if exc.status == 403 else ""
         return None, str(exc)
+
+
+def clean_key(value: str) -> str:
+    """What the user meant to paste: no quotes, spaces, line breaks or ``Key `` prefix."""
+    value = _INVISIBLE.sub("", value or "").strip().strip("\"'`").strip()
+    value = re.sub(r"^(authorization\s*:\s*)?key\s+", "", value, flags=re.IGNORECASE)
+    return re.sub(r"\s+", "", value)
+
+
+def credential_candidates(key_id: str, key_secret: str) -> list[Credentials]:
+    """The key pairs a paste may mean, most likely first.
+
+    People paste the whole ``ID:SECRET`` line into one field, the two values
+    in the wrong fields, or the secret with the ID in front. Each candidate is
+    cheap to check, so the form tries them instead of failing on the first.
+    """
+    key_id, key_secret = clean_key(key_id), clean_key(key_secret)
+    pairs: list[tuple[str, str]] = []
+    if ":" in key_secret:
+        left, right = key_secret.split(":", 1)
+        pairs.append((left, right))
+        if key_id and key_id != left:
+            pairs += [(key_id, right), (key_id, key_secret)]
+    elif ":" in key_id:
+        left, right = key_id.split(":", 1)
+        pairs.append((left, key_secret or right))
+        if key_secret and key_secret != right:
+            pairs.append((left, right))
+    elif key_id and key_secret:
+        pairs.append((key_id, key_secret))
+        if _UUID.fullmatch(key_secret) and not _UUID.fullmatch(key_id):
+            pairs.append((key_secret, key_id))  # the two fields were swapped
+    seen, candidates = set(), []
+    for pair in pairs:
+        if all(pair) and pair[0] != pair[1] and pair not in seen:
+            seen.add(pair)
+            candidates.append(Credentials(*pair))
+    return candidates[:3]
+
+
+def describe_keys(key_id: str, key_secret: str) -> dict:
+    """The shape of what was pasted, to explain a rejection without showing any key."""
+    key_id, key_secret = clean_key(key_id), clean_key(key_secret)
+    return {
+        "id_length": len(key_id),
+        "secret_length": len(key_secret),
+        "id_is_uuid": bool(_UUID.fullmatch(key_id)),
+        "secret_is_uuid": bool(_UUID.fullmatch(key_secret)),
+        "same": bool(key_id) and key_id == key_secret,
+    }
+
+
+def connect(key_id: str, key_secret: str, session: requests.Session | None = None) -> tuple[bool | None, str]:
+    """Check what the user pasted and save the pair Higgsfield accepts.
+
+    Returns like ``check_credentials``. Nothing is saved when every candidate
+    is rejected; an unverifiable pair (no network) is saved so the app works
+    once the connection is back.
+    """
+    candidates = credential_candidates(key_id, key_secret)
+    if not candidates:
+        return False, ""
+    unknown = None
+    reason = ""
+    for creds in candidates:
+        accepted, detail = check_credentials(creds, session)
+        if accepted:
+            save_credentials(creds.key_id, creds.key_secret)
+            return True, detail
+        if accepted is None and unknown is None:
+            unknown, reason = creds, detail
+        elif accepted is False and unknown is None:
+            reason = detail
+    if unknown is not None:
+        save_credentials(unknown.key_id, unknown.key_secret)
+        return None, reason
+    return False, reason
 
 
 def save_credentials(key_id: str, key_secret: str) -> None:
@@ -286,9 +406,8 @@ class Client:
     def estimate(self, endpoint: str, payload: dict) -> float | None:
         """Price in USD of one request, or None when the estimate is unavailable."""
         try:
-            result = self._request("POST", f"estimate/{endpoint}", payload)
-            return float(result.get("usd"))
-        except (HiggsfieldError, TypeError, ValueError) as exc:
+            return price_from(self._request("POST", f"estimate/{endpoint}", payload), payload)
+        except HiggsfieldError as exc:
             logger.info(f"higgsfield estimate unavailable for {endpoint}: {exc}")
             return None
 
@@ -299,12 +418,9 @@ class Client:
         only when Higgsfield says the model is not open to the account.
         """
         try:
-            result = self._request("POST", f"estimate/{endpoint}", payload)
-            return float(result.get("usd")), True
+            return price_from(self._request("POST", f"estimate/{endpoint}", payload), payload), True
         except HiggsfieldError as exc:
             return None, exc.status not in _UNAVAILABLE
-        except (TypeError, ValueError):
-            return None, True
 
     # --- files ----------------------------------------------------------------------
 
@@ -437,6 +553,7 @@ def _explain(response: requests.Response) -> str:
     messages = {
         401: "Higgsfield rejected the API key (check the key ID and secret).",
         402: "Your Higgsfield balance is not enough for this generation.",
+        403: "Your Higgsfield balance is not enough: top it up in the Console.",
         404: "This Higgsfield model is not available for your account.",
         409: "Higgsfield says this request is still running.",
         423: "This Higgsfield model is locked for your account.",

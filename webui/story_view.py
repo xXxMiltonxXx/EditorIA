@@ -26,7 +26,7 @@ import streamlit as st
 from app.config import config
 from app.models.schema import VideoParams
 from app.services import characters, higgsfield, story
-from webui import channels_view, icons, jobs, photo_paste
+from webui import channels_view, icons, jobs, photo_paste, sheet_split
 from webui.channels_view import card_title, note
 
 DEFAULT_STYLE = "3D cartoon, Pixar style, warm cinematic lighting"
@@ -47,8 +47,18 @@ _LOCAL_HOSTS = ("127.0.0.1", "localhost", "::1")
 # --- helpers -------------------------------------------------------------------------------
 
 
+def _money(value: float) -> str:
+    """A price with the cents that matter: $0.36, but $0.006 for an image that costs less than a cent."""
+    if value >= 0.1 or value == 0:
+        return f"${value:.2f}"
+    text = f"{value:.3f}"
+    if text == "0.000":
+        return "<$0.001"
+    return "$" + (text[:-1] if text.endswith("0") else text)
+
+
 def _price(value) -> str:
-    return f"≈ ${value:.2f}" if isinstance(value, (int, float)) else "≈ ?"
+    return f"≈ {_money(value)}" if isinstance(value, (int, float)) else "≈ ?"
 
 
 def _go(section: str) -> None:
@@ -158,27 +168,45 @@ def _render_nav(tr, channel: dict, section: str) -> None:
 # --- connections ----------------------------------------------------------------------------
 
 
+def _rejection(key_id: str, secret: str, tr) -> str:
+    """Why the keys were refused, with the shape of what was pasted (never the keys)."""
+    shape = higgsfield.describe_keys(key_id, secret)
+    lines = [tr("Story Keys Rejected")]
+    if shape["same"]:
+        lines.append(tr("Story Keys Hint Same"))
+    elif shape["secret_is_uuid"]:
+        lines.append(tr("Story Keys Hint Secret Is Id"))
+    elif not shape["id_is_uuid"]:
+        lines.append(tr("Story Keys Hint Id Shape").format(length=shape["id_length"]))
+    lines.append(tr("Story Keys Shape").format(id_length=shape["id_length"], secret_length=shape["secret_length"]))
+    lines.append(tr("Story Keys Hint Secret Once"))
+    return "\n\n".join(lines)
+
+
 def _save_keys(key_id: str, secret: str, tr) -> None:
     """Check the keys with Higgsfield, then save them encrypted."""
-    key_id, secret = key_id.strip(), secret.strip()
-    if not key_id or not secret:
-        st.session_state["higgsfield_flash"] = ("error", tr("Story Keys Both Needed"))
-        return
-    accepted, reason = higgsfield.check_credentials(higgsfield.Credentials(key_id, secret))
-    if accepted is False:
-        st.session_state["higgsfield_flash"] = ("error", reason)
+    if not higgsfield.credential_candidates(key_id, secret):
+        shape = higgsfield.describe_keys(key_id, secret)
+        st.session_state["higgsfield_flash"] = (
+            "error", tr("Story Keys Hint Same") if shape["same"] else tr("Story Keys Both Needed"))
         return
     try:
-        higgsfield.save_credentials(key_id, secret)
+        accepted, reason = higgsfield.connect(key_id, secret)
     except higgsfield.HiggsfieldError as exc:
         st.session_state["higgsfield_flash"] = ("error", str(exc))
+        return
+    if accepted is False:
+        st.session_state["higgsfield_flash"] = ("error", _rejection(key_id, secret, tr))
         return
     _cached_estimate.clear()
     _story_estimate.clear()
     _model_prices.clear()
-    st.session_state["higgsfield_flash"] = (
-        ("success", tr("Story Keys Saved")) if accepted else ("warning", tr("Story Keys Unchecked").format(reason=reason))
-    )
+    if accepted and reason:
+        st.session_state["higgsfield_flash"] = ("warning", tr("Story Keys Saved No Balance"))
+    elif accepted:
+        st.session_state["higgsfield_flash"] = ("success", tr("Story Keys Saved"))
+    else:
+        st.session_state["higgsfield_flash"] = ("warning", tr("Story Keys Unchecked").format(reason=reason))
 
 
 def _keys_form(tr, form_key: str) -> None:
@@ -187,6 +215,7 @@ def _keys_form(tr, form_key: str) -> None:
     with st.form(form_key, border=False, clear_on_submit=True):
         key_id = st.text_input("API Key ID", type="password", autocomplete="off")
         secret = st.text_input("API Key Secret", type="password", autocomplete="new-password")
+        st.caption(tr("Story Keys Combined Hint"))
         if st.form_submit_button(tr("Story Save Keys"), type="primary", use_container_width=True):
             _save_keys(key_id, secret, tr)
             st.rerun()
@@ -242,7 +271,7 @@ def _render_price_list(tr) -> None:
             elif price is None:
                 value = "≈ ?"
             else:
-                value = f"≈ ${price:.2f} {unit}"
+                value = f"≈ {_money(price)} {unit}"
             rows.append(
                 f'<div class="mpt-doc"><b>{icons.svg("image" if kind == "image" else "movie")}{html.escape(model.label)}</b>'
                 f'<span>{html.escape(value)}</span></div>'
@@ -277,16 +306,34 @@ def _status_badge(character: dict, tr) -> str:
     return f'<span class="{css}">{html.escape(label)}</span>'
 
 
-def _render_sides(tr, character: dict) -> None:
-    """The character sheet: one photo per side, then any other reference photo."""
-    cid = character["id"]
-    side_labels = {
+def _side_labels(tr) -> dict:
+    return {
         "front": tr("Story Side Front"), "left": tr("Story Side Left"), "right": tr("Story Side Right"),
         "back": tr("Story Side Back"), "body": tr("Story Side Body"),
     }
+
+
+@st.fragment(run_every="12s")
+def _watch_training(tr, character_id: str) -> None:
+    """Training runs at Higgsfield for minutes: ask again by itself and refresh when it ends."""
+    try:
+        character = characters.refresh(character_id)
+    except (higgsfield.HiggsfieldError, characters.CharacterError) as exc:
+        st.caption(str(exc))
+        return
+    if character.get("status") != characters.STATUS_TRAINING:
+        st.rerun(scope="app")
+    st.caption(f":material/hourglass_top: {tr('Story Training Now')}")
+
+
+def _render_sides(tr, character: dict) -> None:
+    """The character sheet: one photo per side, then any other reference photo."""
+    cid = character["id"]
+    side_labels = _side_labels(tr)
     sides = characters.view_paths(character)
     st.caption(tr("Story Sides Help").format(done=len(sides), total=len(characters.VIEWS)))
-    grid = st.columns(len(characters.VIEWS))
+    # Keyed so the stylesheet gives the five slots one shape, whatever each photo's.
+    grid = st.container(key=f"side-grid-{cid}").columns(len(characters.VIEWS))
     for column, view in zip(grid, characters.VIEWS):
         with column:
             # The label sits on top so the five slots line up with or without a photo.
@@ -347,11 +394,7 @@ def _render_sides(tr, character: dict) -> None:
 def _render_character(tr, selected: str) -> None:
     connected = higgsfield.is_configured()
     character = characters.get(selected)
-    if character.get("status") == characters.STATUS_TRAINING and connected:
-        try:
-            character = characters.refresh(selected)
-        except higgsfield.HiggsfieldError as exc:
-            st.caption(str(exc))
+    training = character.get("status") == characters.STATUS_TRAINING
     kind_label = tr("Story Kind Person") if character.get("kind") == "person" else tr("Story Kind Character")
     st.markdown(
         f"#### {html.escape(character['name'])} {_status_badge(character, tr)} "
@@ -363,6 +406,8 @@ def _render_character(tr, selected: str) -> None:
     if character.get("error"):
         st.caption(character["error"])
 
+    # A photo that is a whole sheet of views is better split into one photo per side.
+    sheet_split.render(tr, character, _side_labels(tr))
     _render_sides(tr, character)
     photos = characters.photo_paths(character)
 
@@ -377,8 +422,14 @@ def _render_character(tr, selected: str) -> None:
     ):
         jobs.start_job(designs_key, tr("Story Designing"), lambda report: characters.design(selected))
         st.rerun()
-    can_train = connected and bool(photos) and character.get("status") != characters.STATUS_TRAINING
-    reason = None if can_train else (tr("Story Needs Connection") if not connected else tr("Story Needs Photos"))
+    can_train = connected and bool(photos) and not training
+    reason = None
+    if not connected:
+        reason = tr("Story Needs Connection")
+    elif training:
+        reason = tr("Story Training Now")
+    elif not photos:
+        reason = tr("Story Needs Photos")
     if actions[1].button(
         tr("Story Train") if character.get("status") != characters.STATUS_READY else tr("Story Retrain"),
         key=f"train-{selected}", type="primary", use_container_width=True,
@@ -386,6 +437,10 @@ def _render_character(tr, selected: str) -> None:
     ):
         jobs.start_job(f"train-{selected}", tr("Story Training"), lambda report: characters.train(selected))
         st.rerun()
+    if training and connected:
+        _watch_training(tr, selected)
+    elif characters.needs_retraining(character):
+        st.info(tr("Story Retrain Hint"))
     design_job = jobs.job(designs_key)
     if design_job.get("state") == "done" and design_job.get("result"):
         st.caption(tr("Story Pick Designs"))
@@ -487,7 +542,7 @@ def _pick_model(tr, kind: str, catalog: dict, prices: dict, unit: str, default: 
         if not available:
             label += f" — {tr('Story Model Unavailable')}"
         elif price is not None:
-            label += f" — ≈ ${price:.2f} {unit}"
+            label += f" — ≈ {_money(price)} {unit}"
         if kind == "image" and not model.reference:
             label += f" · {tr('Story Model No Reference')}"
         keys.append(key)
@@ -575,7 +630,7 @@ def _render_episode(tr, channel: dict) -> None:
     video_price = prices["video"].get(video_model, (None, True))[0] if animated else 0.0
     total = None
     if image_price is not None and video_price is not None:
-        total = round((image_price + video_price) * scenes, 2)
+        total = round((image_price + video_price) * scenes, 3)
     has_premise = bool(premise.strip())
     busy = jobs.any_running("write") or jobs.any_running("oneshot")
     language = config.ui.get("video_language") or ""

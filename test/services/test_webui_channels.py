@@ -136,9 +136,9 @@ def test_keys_stay_hidden_and_models_show_their_price():
         assert f"${(0.09 + 0.40) * scenes:.2f}" in _button(app, "story_oneshot").label
         # A cheaper image model changes the price before any click.
         next(s for s in app.selectbox if s.label == "Image model").set_value(
-            "Soul · 2K — ≈ $0.05 per image · no fixed character").run()
+            "Soul · 1080p — ≈ $0.05 per image · no fixed character").run()
         assert f"${(0.05 + 0.40) * scenes:.2f}" in _button(app, "story_oneshot").label
-        assert config.ui["story_image_model"] == "soul:2K"
+        assert config.ui["story_image_model"] == "soul:1080p"
 
 
 def test_stories_list_opens_a_storyboard_and_hides_other_channels():
@@ -161,3 +161,93 @@ def test_stories_list_opens_a_storyboard_and_hides_other_channels():
         assert _button(app, "render-story-of-uno").disabled
         _button(app, "story_back").click().run()
         assert "open-story-story-of-uno" in _keys(app)
+
+
+def test_rejected_keys_explain_what_was_pasted_without_showing_it():
+    channels.create("Pituzo")
+    pasted_id, pasted_secret = "e1bd9671-0000-4000-8000-123456789abc", "11111111-2222-4333-8444-555555555555"
+    with patch.object(config, "try_save_config", return_value=True), \
+            patch.object(config, "save_config", return_value=None), \
+            patch.dict(config.app, NO_KEYS), patch.dict(os.environ, NO_ENV), \
+            patch.object(higgsfield, "check_credentials", return_value=(False, "Invalid credentials")):
+        app = _open_workspace(workspace_section="connections")
+        next(i for i in app.text_input if i.label == "API Key ID").set_value(pasted_id)
+        next(i for i in app.text_input if i.label == "API Key Secret").set_value(pasted_secret)
+        next(b for b in app.button if b.label == "Save keys").click().run()
+        assert not app.exception
+        assert not higgsfield.is_configured()  # nothing was saved
+        message = " ".join(str(error.value) for error in app.error)
+        assert "did not accept these keys" in message
+        assert "looks like an ID" in message  # an ID was pasted where the secret goes
+        assert "an ID of 36 characters and a secret of 36 characters" in message
+        # Nothing the app writes on the page repeats the keys (the browser also empties the fields).
+        written = message + " ".join(str(element.value) for element in app.markdown) + " ".join(
+            str(element.value) for element in app.caption)
+        assert pasted_id not in written and pasted_secret not in written
+
+
+def test_signing_in_to_claude_refreshes_the_page_by_itself():
+    from app.services import llm
+    from webui import channels_view
+
+    channels.create("Pituzo")
+    answer = {"installed": True, "logged_in": False, "method": "", "cli": "claude"}
+    writer = dict(NO_KEYS, writer_llm_provider="claude_code")
+    with patch.object(config, "try_save_config", return_value=True), \
+            patch.object(config, "save_config", return_value=None), \
+            patch.dict(config.app, writer), patch.dict(os.environ, NO_ENV), \
+            patch.object(llm, "claude_auth_status", side_effect=lambda *_a, **_k: dict(answer)), \
+            patch.object(llm, "open_claude_login", return_value=True) as opened:
+        channels_view._forget_claude_status()
+        app = _open_workspace(workspace_section="connections")
+        captions = lambda: " ".join(str(c.value) for c in app.caption)  # noqa: E731
+        assert "Waiting for you to sign in" not in captions()
+        _button(app, "writer_login").click().run()
+        assert not app.exception
+        opened.assert_called_once()
+        # The page now waits on its own instead of asking for a reload.
+        assert "Waiting for you to sign in" in captions()
+        assert app.session_state["writer_login_waiting"]
+
+        # The user finishes in the other window: the next look sees it and the page shows it.
+        answer["logged_in"] = True
+        assert channels_view._claude_status("", wait=True, max_age=0)["logged_in"]
+        app.run()
+        assert not app.exception
+        assert any("Claude connected" in str(s.value) for s in app.success)
+        assert "writer_login_waiting" not in app.session_state
+        assert "writer_login" not in _keys(app)
+        channels_view._forget_claude_status()
+
+
+
+def test_a_sheet_photo_offers_to_be_split_and_training_explains_itself():
+    from test.services.test_channel_workspace import _sheet
+
+    channel = channels.create("Pituzo")
+    hero = characters.create("Pituzo", "boy", channel_id=channel["id"])
+    characters.add_image(hero["id"], _sheet(), "front")
+    with patch.object(config, "try_save_config", return_value=True), \
+            patch.object(config, "save_config", return_value=None), \
+            patch.dict(config.app, NO_KEYS), patch.dict(os.environ, NO_ENV):
+        app = _open_workspace(workspace_section="characters")
+        split = _button(app, f"sheet-split-{hero['id']}")
+        assert not split.disabled and "5" in split.label  # the five views were found
+        train = _button(app, f"train-{hero['id']}")
+        assert train.disabled and "Connect Higgsfield" in train.help  # the real reason, not "add a photo"
+
+    # While Higgsfield trains, the button says so instead of asking for photos that are already there.
+    saved = characters.get(hero["id"])
+    saved.update(status=characters.STATUS_TRAINING, reference_id="ref-1")
+    characters._save(saved)
+    with patch.object(config, "try_save_config", return_value=True), \
+            patch.object(config, "save_config", return_value=None), \
+            patch.dict(config.app, dict(NO_KEYS, higgsfield_key_id="kid-12345678", higgsfield_key_secret="secret")), \
+            patch.dict(os.environ, NO_ENV), \
+            patch.object(higgsfield.Client, "quote", return_value=(0.01, True)), \
+            patch.object(higgsfield.Client, "estimate", return_value=0.01), \
+            patch.object(characters, "refresh", side_effect=lambda cid, client=None: characters.get(cid)):
+        app = _open_workspace(workspace_section="characters")
+        train = _button(app, f"train-{hero['id']}")
+        assert train.disabled and "is training it" in train.help
+        assert any("is training it" in str(caption.value) for caption in app.caption)  # and the page keeps watching

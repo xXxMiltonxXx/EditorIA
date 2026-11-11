@@ -321,6 +321,9 @@ def render_sources(tr, channel: dict) -> None:
 # every page run would freeze every screen, so the answer is kept and renewed
 # in the background; only the Connections section ever waits for it.
 _CLAUDE_FRESH_SECONDS = 300
+# After "Sign in to Claude" the page looks again by itself for this long.
+_LOGIN_WAIT_SECONDS = 600
+_LOGIN_WAITING = "writer_login_waiting"
 _claude = {"cli": None, "status": None, "checked": 0.0, "running": False}
 _claude_lock = threading.Lock()
 
@@ -332,11 +335,15 @@ def _check_claude(cli_path: str) -> dict:
     return status
 
 
-def _claude_status(cli_path: str, wait: bool = False) -> dict | None:
-    """The last known sign-in status of Claude (None while it is not known yet)."""
+def _claude_status(cli_path: str, wait: bool = False, max_age: float = _CLAUDE_FRESH_SECONDS) -> dict | None:
+    """The last known sign-in status of Claude (None while it is not known yet).
+
+    An answer older than ``max_age`` seconds is renewed: in the background by
+    default (the last answer is returned meanwhile), or right now with ``wait``.
+    """
     with _claude_lock:
         known = _claude["status"] if _claude["cli"] == cli_path else None
-        fresh = known is not None and time.time() - _claude["checked"] < _CLAUDE_FRESH_SECONDS
+        fresh = known is not None and time.time() - _claude["checked"] < max_age
         start = not fresh and not wait and not _claude["running"]
         if start:
             _claude["running"] = True
@@ -352,6 +359,26 @@ def _claude_status(cli_path: str, wait: bool = False) -> dict | None:
 def _forget_claude_status() -> None:
     with _claude_lock:
         _claude.update(status=None, checked=0.0)
+
+
+@st.fragment(run_every="3s")
+def _wait_for_claude_login(tr, cli_path: str) -> None:
+    """The user is signing in in another window: notice it and refresh the page.
+
+    Signing in happens outside the page (a console window and the browser), so
+    nothing tells Streamlit when it is done. While waiting, the status is asked
+    again every few seconds in the background, and the whole page reruns as
+    soon as Claude answers that it is signed in.
+    """
+    started = st.session_state.get(_LOGIN_WAITING)
+    if not started:
+        return
+    status = _claude_status(cli_path, max_age=2)
+    signed_in = bool(status and status["logged_in"])
+    if signed_in or time.time() - started > _LOGIN_WAIT_SECONDS:
+        st.session_state.pop(_LOGIN_WAITING, None)
+        st.rerun(scope="app")
+    st.caption(f":material/hourglass_top: {tr('Writer Claude Waiting')}")
 
 
 def _provider_label(provider_id: str) -> str:
@@ -403,8 +430,11 @@ def render_writer_model(tr) -> None:
     writer = llm.writer_provider()
     ready = True
     if writer == "claude_code":
+        cli_path = str(config.app.get("claude_code_cli_path") or "")
         with st.spinner(tr("Writer Claude Checking")):
-            status = _claude_status(str(config.app.get("claude_code_cli_path") or ""), wait=True)
+            status = _claude_status(cli_path, wait=True)
+        if status["logged_in"]:
+            st.session_state.pop(_LOGIN_WAITING, None)
         if not status["installed"]:
             ready = False
             st.warning(tr("Writer Claude Missing"))
@@ -415,7 +445,8 @@ def render_writer_model(tr) -> None:
             columns = st.columns(2)
             if columns[0].button(tr("Writer Claude Login"), key="writer_login", type="primary",
                                  use_container_width=True):
-                _forget_claude_status()  # the answer changes once the user signs in
+                # Signing in happens in another window: keep looking until it is done.
+                st.session_state[_LOGIN_WAITING] = time.time()
                 if not llm.open_claude_login():
                     st.session_state["writer_login_manual"] = True
             if columns[1].button(tr("Writer Claude Recheck"), key="writer_recheck", use_container_width=True):
@@ -423,6 +454,8 @@ def render_writer_model(tr) -> None:
                 st.rerun()
             if st.session_state.get("writer_login_manual"):
                 st.code("claude auth login", language="bash")
+            if st.session_state.get(_LOGIN_WAITING):
+                _wait_for_claude_login(tr, cli_path)
         else:
             st.success(tr("Writer Claude Ready"))
     elif writer:

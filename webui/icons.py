@@ -31,7 +31,7 @@ _ALLOWED_TAGS = {"path", "g", "circle", "rect", "ellipse", "line", "polyline", "
 
 # Every icon the interface uses. Keep it sorted.
 ICON_NAMES = (
-    "auto_stories", "bolt", "check_circle", "content_paste", "description", "draft", "edit_note",
+    "auto_awesome", "auto_stories", "bolt", "check_circle", "content_paste", "description", "draft", "edit_note",
     "fitness_center",
     "folder_open", "heart_broken", "image", "library_books", "lightbulb", "link",
     "local_fire_department", "location_on", "lock", "manage_search", "menu_book", "movie",

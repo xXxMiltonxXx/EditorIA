@@ -1502,3 +1502,19 @@ div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-n
 button:has(> div > span[data-testid="stIconMaterial"]:only-child) {
     min-width: 2.4rem;
 }
+
+/* Cut-outs of a character sheet: the same height, whatever each one's shape. */
+div[class*="st-key-sheet-review"] [data-testid="stImage"] img {
+    height: 250px;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #fff;
+}
+
+/* Character sides: every slot is 3:4, with the whole photo visible inside. */
+div[class*="st-key-side-grid"] [data-testid="stImage"] img {
+    aspect-ratio: 3 / 4;
+    object-fit: contain;
+    border-radius: 10px;
+    background: #fff;
+}

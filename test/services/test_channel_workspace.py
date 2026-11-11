@@ -228,8 +228,8 @@ def test_the_price_of_a_new_episode_is_known_before_writing():
 def test_each_model_gets_the_request_it_expects():
     soul_v2 = higgsfield.image_request("soul-v2:720p", "a dog", "ref-1", "9:16")
     assert (soul_v2["resolution"], soul_v2["custom_reference_id"], soul_v2["batch_size"]) == ("720p", "ref-1", 1)
-    classic = higgsfield.image_request("soul:4K", "a dog", "ref-1", "9:16")
-    assert classic == {"prompt": "a dog", "aspect_ratio": "9:16", "resolution": "4K", "num_images": 1}
+    classic = higgsfield.image_request("soul:720p", "a dog", "ref-1", "9:16")
+    assert classic == {"prompt": "a dog", "aspect_ratio": "9:16", "resolution": "720p", "num_images": 1}
     # An unknown choice falls back to the default model instead of failing.
     assert higgsfield.image_model("nope").key == higgsfield.DEFAULT_IMAGE_MODEL
     # A clip is the shortest length the model accepts that still covers the scene.
@@ -246,7 +246,7 @@ def test_a_story_is_drawn_and_priced_with_its_own_models():
     session = FakeSession()
     draft = story.save({
         "id": "own-models", "title": "t", "style": "", "aspect": "9:16", "characters": [],
-        "image_model": "soul:2K", "video_model": "hailuo-2.3",
+        "image_model": "soul:1080p", "video_model": "hailuo-2.3",
         "scenes": [{"id": "a", "narration": "uno dos tres", "visual": "x", "characters": [], "image": "", "video": ""}],
     })
     price = story.estimate(draft, client(session), animate=True)
@@ -327,3 +327,261 @@ def test_pasting_saves_the_first_on_the_side_and_reports_the_rest():
     assert set(characters.view_paths(character)) == {"back"} and len(character["photos"]) == 2
     assert photo_paste.save_pasted(cid, "not a list", "front")[0] == 0
     assert photo_paste.save_pasted(cid, [{"data": "A" * (photo_paste._MAX_BASE64 + 1)}], "front")[0] == 0
+
+
+# --- connecting with whatever was pasted -------------------------------------------------------
+
+KEY_ID = "e1bd9671-0000-4000-8000-123456789abc"
+KEY_SECRET = "s3cr3t_VALUE_abcdefghijklmnopqrstuvwxyz"
+
+
+class _Gate(FakeSession):
+    """Accepts one exact ID:SECRET pair, like the real API, and counts the attempts."""
+
+    def __init__(self, status_when_valid=200):
+        super().__init__()
+        self.status_when_valid = status_when_valid
+
+    def request(self, method, url, headers=None, data=None, timeout=None):
+        self.calls.append((method, url, headers, None))
+        if headers["Authorization"] != f"Key {KEY_ID}:{KEY_SECRET}":
+            return FakeResponse(401, {"detail": "Invalid credentials"})
+        if self.status_when_valid != 200:
+            return FakeResponse(self.status_when_valid, {"detail": "Insufficient balance"})
+        return FakeResponse(200, {"usd": "0.05"})
+
+
+@pytest.mark.parametrize("pasted_id, pasted_secret", [
+    (KEY_ID, KEY_SECRET),
+    (f"  {KEY_ID}\n", f'"{KEY_SECRET}" '),                 # spaces, a line break, quotes
+    ("", f"{KEY_ID}:{KEY_SECRET}"),                        # the whole key in the secret field
+    (f"{KEY_ID}:{KEY_SECRET}", ""),                        # the whole key in the ID field
+    (KEY_ID, f"{KEY_ID}:{KEY_SECRET}"),                    # the ID, and the whole key as the secret
+    (KEY_SECRET, KEY_ID),                                  # the two fields swapped
+    (KEY_ID, f"Authorization: Key {KEY_ID}:{KEY_SECRET}"),  # the header line from the docs
+    (f"{KEY_ID}​", KEY_SECRET),                       # an invisible character from the web page
+])
+def test_keys_connect_however_they_were_pasted(pasted_id, pasted_secret):
+    with patch.dict(config.app, {}), patch.object(config, "save_config"), \
+            patch.dict(os.environ, {"HF_API_KEY_ID": "", "HF_API_KEY_SECRET": ""}):
+        accepted, _note = higgsfield.connect(pasted_id, pasted_secret, _Gate())
+        assert accepted is True
+        creds = higgsfield.credentials()
+        assert (creds.key_id, creds.key_secret) == (KEY_ID, KEY_SECRET)
+
+
+def test_wrong_keys_are_not_saved_and_the_shape_explains_why():
+    with patch.dict(config.app, {"higgsfield_key_id": "", "higgsfield_key_secret": ""}), \
+            patch.object(config, "save_config") as save, \
+            patch.dict(os.environ, {"HF_API_KEY_ID": "", "HF_API_KEY_SECRET": ""}):
+        gate = _Gate()
+        other_id = "11111111-2222-4333-8444-555555555555"
+        assert higgsfield.connect(KEY_ID, other_id, gate)[0] is False  # an ID pasted as the secret
+        assert len(gate.calls) <= 3  # a few tries, never a loop
+        save.assert_not_called()
+        assert not higgsfield.is_configured()
+        shape = higgsfield.describe_keys(KEY_ID, other_id)
+        assert shape["secret_is_uuid"] and shape["id_is_uuid"] and not shape["same"]
+        assert KEY_ID not in str(shape) and other_id not in str(shape)  # the shape never carries a key
+        # The same value in both fields is not even sent.
+        assert higgsfield.credential_candidates(KEY_ID, KEY_ID) == []
+        assert higgsfield.connect(KEY_ID, KEY_ID, gate)[0] is False
+
+
+def test_valid_keys_without_balance_are_accepted_with_a_note():
+    with patch.dict(config.app, {}), patch.object(config, "save_config"), \
+            patch.dict(os.environ, {"HF_API_KEY_ID": "", "HF_API_KEY_SECRET": ""}):
+        accepted, note = higgsfield.connect(KEY_ID, KEY_SECRET, _Gate(status_when_valid=403))
+        assert accepted is True and "balance" in note
+        assert higgsfield.is_configured()
+    # A model closed to the account also means the keys themselves were accepted.
+    assert higgsfield.check_credentials(higgsfield.Credentials(KEY_ID, KEY_SECRET), _Gate(404)) == (True, "")
+
+
+def test_keys_are_kept_when_higgsfield_cannot_be_reached():
+    down = FakeSession()
+    down.request = lambda *a, **k: FakeResponse(503, {})
+    with patch.dict(config.app, {}), patch.object(config, "save_config"), \
+            patch.dict(os.environ, {"HF_API_KEY_ID": "", "HF_API_KEY_SECRET": ""}):
+        accepted, reason = higgsfield.connect(KEY_ID, KEY_SECRET, down)
+        assert accepted is None and reason
+        assert higgsfield.credentials().key_secret == KEY_SECRET
+
+
+# --- prices as Higgsfield really answers them ---------------------------------------------------
+
+
+def test_prices_are_read_from_totals_and_from_rates_per_second():
+    total = {"type": "estimate", "credits": "0.090", "usd": "0.006", "discount": None}
+    assert higgsfield.price_from(total, {"prompt": "x"}) == pytest.approx(0.006)
+    rate = {"type": "description", "pricing_description": (
+        "Standard self-serve rates in USD per video second: 720p: $0.0714. "
+        "Total price = selected rate × output duration in seconds.")}
+    assert higgsfield.price_from(rate, {"duration": 5}) == pytest.approx(0.357)
+    assert higgsfield.price_from(rate, {"duration": 10}) == pytest.approx(0.714)
+    # Never a guess: several rates, no duration or an unknown answer leave the price unknown.
+    two_rates = {"pricing_description": "USD per video second: 720p: $0.05, 1080p: $0.09. Total price = rate × seconds."}
+    assert higgsfield.price_from(two_rates, {"duration": 5}) is None
+    assert higgsfield.price_from(rate, {}) is None
+    assert higgsfield.price_from({"type": "other"}, {"duration": 5}) is None
+    assert higgsfield.price_from({"usd": "soon"}, {}) is None
+
+    by_second = FakeSession()
+    by_second.request = lambda *a, **k: FakeResponse(200, rate)
+    assert client(by_second).quote("kling-video/v3.0/std/image-to-video", {"duration": 5}) == (pytest.approx(0.357), True)
+    assert client(by_second).estimate("kling-video/v3.0/std/image-to-video", {"duration": 5}) == pytest.approx(0.357)
+
+
+def test_small_prices_keep_the_digits_that_matter():
+    from webui import story_view
+
+    assert story_view._money(0.006) == "$0.006"   # not "$0.01", and never "$0.00"
+    assert story_view._money(0.004) == "$0.004"
+    assert story_view._money(0.09) == "$0.09"
+    assert story_view._money(0.042) == "$0.042"
+    assert story_view._money(0.357) == "$0.36"
+    assert story_view._money(2.5) == "$2.50"
+    assert story_view._money(0.0002) == "<$0.001"
+    assert story_view._price(None) == "≈ ?"
+
+
+def test_soul_models_ask_for_resolutions_the_api_accepts():
+    for key, model in higgsfield.IMAGE_MODELS.items():
+        assert higgsfield.image_request(key, "x", None, "9:16")["resolution"] in ("720p", "1080p"), key
+
+
+
+# --- splitting a character sheet ----------------------------------------------------------------
+
+
+def _sheet(rows=(2, 3), background=(255, 255, 255), size=(600, 1000)) -> bytes:
+    """A sheet like the ones image models draw: figures in rows on a plain background."""
+    import io
+
+    from PIL import Image, ImageDraw
+
+    image = Image.new("RGB", size, background)
+    draw = ImageDraw.Draw(image)
+    row_height = size[1] // len(rows)
+    for row, count in enumerate(rows):
+        cell = size[0] // count
+        for column in range(count):
+            left, top = column * cell + cell // 5, row * row_height + 30
+            right, bottom = (column + 1) * cell - cell // 5, (row + 1) * row_height - 30
+            draw.ellipse((left + 10, top, right - 10, top + 90), fill=(40, 30, 20))          # head
+            draw.rectangle((left, top + 95, right, bottom - 120), fill=(120, 180, 230))      # shirt
+            draw.rectangle((left + 8, bottom - 115, right - 8, bottom), fill=(200, 40, 40))  # shorts
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    return buffer.getvalue()
+
+
+def test_a_sheet_is_split_into_its_figures_in_reading_order():
+    import io
+
+    from PIL import Image
+
+    from app.services import character_sheet
+
+    sheet = _sheet()
+    boxes = character_sheet.find_figures(sheet)
+    assert len(boxes) == 5
+    tops = [box[1] for box in boxes]
+    assert tops[0] == tops[1] and tops[2] == tops[3] == tops[4] and tops[0] < tops[2]  # two rows
+    assert boxes[0][0] < boxes[1][0] and boxes[2][0] < boxes[3][0] < boxes[4][0]      # left to right
+    # No cut-out reaches into a neighbour.
+    for index, box in enumerate(boxes):
+        for other in boxes[index + 1:]:
+            overlap_x = min(box[2], other[2]) - max(box[0], other[0])
+            overlap_y = min(box[3], other[3]) - max(box[1], other[1])
+            assert overlap_x <= 0 or overlap_y <= 0
+    cuts = character_sheet.split(sheet)
+    assert len(cuts) == 5
+    for cut in cuts:
+        figure = Image.open(io.BytesIO(cut))
+        assert figure.format == "PNG" and figure.width < 600 and figure.height < 1000
+
+
+def test_ordinary_photos_are_not_taken_for_sheets():
+    import io
+
+    import numpy as np
+    from PIL import Image
+
+    from app.services import character_sheet
+
+    assert character_sheet.find_figures(_sheet(rows=(1,))) == []  # one figure: nothing to split
+    noise = Image.fromarray(np.random.default_rng(3).integers(0, 255, (300, 300, 3), dtype=np.uint8), "RGB")
+    buffer = io.BytesIO()
+    noise.save(buffer, "PNG")
+    assert character_sheet.find_figures(buffer.getvalue()) == []  # a busy background is a photo
+    blank = io.BytesIO()
+    Image.new("RGB", (200, 200), "white").save(blank, "PNG")
+    assert character_sheet.find_figures(blank.getvalue()) == []
+    with pytest.raises(characters.CharacterError):
+        character_sheet.find_figures(b"not an image")
+
+
+def test_sides_come_from_the_vision_model_and_are_never_trusted_blindly():
+    from app.services import character_sheet
+
+    names = ["1.png", "2.png", "3.png", "4.png", "5.png"]
+    reply = ('Here you go:\n```json\n{"1.png": "front", "2.png": "back", "3.png": "left", '
+             '"4.png": "front", "5.png": "sideways"}\n```')
+    sides = character_sheet.parse_sides(reply, names)
+    assert sides == ["front", "back", "left", "front", ""]
+    # One photo per side; a second front view takes the full-body slot.
+    assert character_sheet.assign(sides) == ["front", "back", "left", "body", ""]
+    assert character_sheet.assign(["front", "front", "front"]) == ["front", "body", ""]
+    assert character_sheet.assign(["left", "left"], spare="") == ["left", ""]
+    assert character_sheet.parse_sides("I cannot see images", names) == [""] * 5
+    assert character_sheet.parse_sides('["front"]', names) == [""] * 5
+
+    cuts = character_sheet.split(_sheet())
+    with patch.object(llm, "ask_claude_about_images", return_value=reply) as asked:
+        assert character_sheet.classify(cuts) == ["front", "back", "left", "body", ""]
+    assert sorted(asked.call_args.args[1]) == names  # the model only gets the cut-outs
+    # Without Claude the split still works: the user picks the sides.
+    with patch.object(llm, "ask_claude_about_images", side_effect=ValueError("not signed in")):
+        assert character_sheet.classify(cuts) == [""] * 5
+
+
+def test_the_sheet_is_replaced_by_its_cut_outs():
+    from app.services import character_sheet
+
+    cid = characters.create("Pituzo", "boy")["id"]
+    sheet = _sheet()
+    characters.add_image(cid, sheet, "front")
+    photo = characters.get(cid)["photos"][0]
+    cuts = character_sheet.split(sheet)
+    sides = ["front", "back", "left", "body", "right"]
+    saved = characters.replace_with_cuts(cid, photo, list(zip(cuts, sides)))
+    assert photo not in saved["photos"] and len(saved["photos"]) == 5
+    assert set(characters.view_paths(saved)) == set(characters.VIEWS)
+    # A broken cut-out changes nothing.
+    other = characters.create("Lola", "girl")["id"]
+    characters.add_image(other, sheet, "")
+    original = characters.get(other)["photos"]
+    with pytest.raises(characters.CharacterError):
+        characters.replace_with_cuts(other, original[0], [(cuts[0], "front"), (b"broken", "back")])
+    assert characters.get(other)["photos"] == original
+    with pytest.raises(characters.CharacterError):
+        characters.replace_with_cuts(other, "missing.png", [(cuts[0], "front")])
+
+
+def test_changed_photos_ask_for_a_new_training():
+    cid = characters.create("Pituzo", "boy")["id"]
+    characters.add_image(cid, _picture("PNG"), "front")
+    assert not characters.needs_retraining(characters.get(cid))  # never trained
+    trained = characters.train(cid, client())
+    assert not characters.needs_retraining(trained)
+    characters.add_image(cid, _picture("PNG", (50, 70)), "left")
+    assert characters.needs_retraining(characters.get(cid))
+
+
+def test_claude_only_gets_plain_image_names():
+    for names in ({"../x.png": b"1"}, {"a b.png": b"1"}, {"x.exe": b"1"}, {}):
+        with patch.object(llm, "find_claude_cli", return_value="claude"), pytest.raises(ValueError):
+            llm.ask_claude_about_images("what is this", names)
+    with patch.object(llm, "find_claude_cli", return_value=""), pytest.raises(ValueError, match="not found"):
+        llm.ask_claude_about_images("what is this", {"1.png": b"1"})

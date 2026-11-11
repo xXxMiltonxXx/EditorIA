@@ -213,6 +213,41 @@ def add_image(character_id: str, data: bytes, view: str = "", name: str = "pegad
     return add_photo(character_id, f"{name}{extension}", payload, view)
 
 
+def replace_with_cuts(character_id: str, photo: str, cuts: list[tuple[bytes, str]]) -> dict:
+    """Swap a sheet photo for its cut-outs: each ``(image bytes, side)`` becomes a photo.
+
+    Every cut-out is checked before anything is saved, so a bad one never
+    leaves the character with half a sheet.
+    """
+    character = get(character_id)
+    if photo not in character["photos"]:
+        raise CharacterError("that photo is not there any more")
+    if not cuts:
+        raise CharacterError("there is nothing to save")
+    if character.get("reference_id") and "trained_photos" not in character:
+        # Remember what the current Soul ID was trained with, to suggest training again.
+        character["trained_photos"] = list(character["photos"])
+        _save(character)
+    for data, _view in cuts:  # every cut-out must be a real image before anything changes
+        try:
+            with Image.open(io.BytesIO(data)) as image:
+                image.verify()
+        except (OSError, ValueError, SyntaxError):
+            raise CharacterError("that is not a valid image") from None
+    for data, view in cuts:
+        add_image(character_id, data, view if view in VIEWS else "", name="recorte")
+    # A cut-out that took the sheet's own side has already replaced it.
+    current = get(character_id)
+    return remove_photo(character_id, photo) if photo in current["photos"] else current
+
+
+def needs_retraining(character: dict) -> bool:
+    """True when the photos changed after the Soul ID was trained."""
+    trained = character.get("trained_photos")
+    return bool(character.get("reference_id")) and isinstance(trained, list) and sorted(trained) != sorted(
+        character.get("photos", []))
+
+
 def _remove_file(path: str) -> None:
     if os.path.isfile(path):
         os.remove(path)
@@ -293,6 +328,7 @@ def train(character_id: str, client: higgsfield.Client | None = None) -> dict:
     urls = [client.upload(path) for path in photos]
     reference = client.create_character(character["name"], urls)
     character["reference_id"] = str(reference.get("id") or "")
+    character["trained_photos"] = list(character["photos"])
     character["status"] = _status(reference.get("status"))
     character["error"] = str(reference.get("fail_reason") or "")
     character["thumbnail_url"] = str(reference.get("thumbnail_url") or "")

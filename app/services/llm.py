@@ -286,6 +286,46 @@ def open_claude_login(app_config=None) -> bool:
     return True
 
 
+_IMAGE_NAME = re.compile(r"^[A-Za-z0-9_-]{1,40}\.(png|jpg|jpeg|webp)$")
+
+
+def ask_claude_about_images(prompt: str, images: dict[str, bytes], app_config=None,
+                            timeout: float = 180.0) -> str:
+    """Ask Claude a question about image files, through the user's own sign-in.
+
+    The images are written to an empty temporary folder and the CLI runs there
+    with a single tool, reading files: it can look at these pictures and at
+    nothing else on the computer, and it cannot run or change anything. The
+    folder is deleted afterwards.
+    """
+    runtime_app_config = app_config if app_config is not None else config.app
+    cli = find_claude_cli(runtime_app_config.get("claude_code_cli_path", ""))
+    if not cli:
+        raise ValueError("claude CLI not found")
+    if not images or any(not _IMAGE_NAME.fullmatch(name) for name in images):
+        raise ValueError("invalid image names")
+    env, _ = build_claude_code_env()
+    command = [cli, "-p", "--output-format", "json", "--tools", "Read", "--safe-mode"]
+    with tempfile.TemporaryDirectory() as folder:
+        for name, data in images.items():
+            with open(os.path.join(folder, name), "wb") as handle:
+                handle.write(data)
+        try:
+            completed = subprocess.run(
+                command, input=prompt, capture_output=True, text=True, encoding="utf-8",
+                errors="replace", timeout=timeout, cwd=folder, env=env,
+            )
+        except subprocess.TimeoutExpired:
+            raise ValueError(f"claude cli timed out after {timeout:.0f}s") from None
+    try:
+        payload = json.loads((completed.stdout or "").strip())
+    except ValueError:
+        raise ValueError(f"claude cli returned no answer (exit {completed.returncode})") from None
+    if payload.get("is_error") or completed.returncode != 0:
+        raise ValueError(str(payload.get("result") or "claude cli failed")[:300])
+    return str(payload.get("result") or "")
+
+
 # --- per-task model routing -------------------------------------------------------------
 # Long creative writing (video scripts, stories) can use a stronger model than
 # the quick tasks (keywords, hook titles, trend ideas), which keep the main one.

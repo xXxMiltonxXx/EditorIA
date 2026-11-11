@@ -55,6 +55,13 @@ def note(key: str, **fields) -> None:
             _jobs[key]["revision"] = _jobs[key].get("revision", 0) + 1
 
 
+def forget(key: str) -> None:
+    """Drop a finished job (its result was used or discarded). A running job is kept."""
+    with _jobs_lock:
+        if _jobs.get(key, {}).get("state") != "running":
+            _jobs.pop(key, None)
+
+
 def any_running(prefix: str) -> bool:
     with _jobs_lock:
         return any(k.startswith(prefix) and v.get("state") == "running" for k, v in _jobs.items())
