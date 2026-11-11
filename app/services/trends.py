@@ -40,6 +40,22 @@ COUNTRIES = {
 }
 STORY_SUBREDDITS = ("tifu", "AskReddit", "nosleep", "pettyrevenge", "todayilearned")
 
+# Genres for stories and videos: the Reddit communities whose top posts are
+# real stories of that kind. Top posts already rank what is "hitting" now.
+GENRES = {
+    "viral": ("🔥", ("AskReddit", "tifu", "BestofRedditorUpdates", "AmItheAsshole", "MadeMeSmile")),
+    # Fiction and first-person encounters; r/creepy mixes in real crime news.
+    "terror": ("👻", ("nosleep", "shortscarystories", "TwoSentenceHorror", "LetsNotMeet")),
+    "comedy": ("😂", ("tifu", "MaliciousCompliance", "funny", "ContagiousLaughter")),
+    "drama": ("💔", ("AmItheAsshole", "BestofRedditorUpdates", "TrueOffMyChest", "relationship_advice")),
+    "mystery": ("🕵️", ("UnresolvedMysteries", "Glitch_in_the_Matrix", "RBI")),
+    "revenge": ("😈", ("pettyrevenge", "ProRevenge", "MaliciousCompliance")),
+    "curiosities": ("💡", ("todayilearned", "Damnthatsinteresting", "interestingasfuck")),
+    "motivation": ("💪", ("GetMotivated", "UpliftingNews", "MadeMeSmile")),
+}
+PERIODS = ("day", "week", "month")
+GENRE_CACHE_SECONDS = 60 * 60
+
 _cache: dict[str, tuple[float, list]] = {}
 _cache_lock = threading.Lock()
 
@@ -62,6 +78,8 @@ def _get(url: str) -> bytes:
         response = requests.get(url, headers=_HEADERS, timeout=_TIMEOUT, stream=True)
     except requests.RequestException as exc:
         raise TrendsError(f"{type(exc).__name__}") from exc
+    if response.status_code == 429:
+        raise TrendsError("rate limited")
     if response.status_code != 200:
         raise TrendsError(f"HTTP {response.status_code}")
     data = response.raw.read(_MAX_BYTES + 1, decode_content=True)
@@ -81,11 +99,11 @@ def _clean(text: str) -> str:
     return re.sub(r"\s+", " ", html.unescape(re.sub(r"<[^>]+>", " ", text or ""))).strip()
 
 
-def _cached(key: str, loader) -> list[Trend]:
+def _cached(key: str, loader, ttl: float = CACHE_SECONDS) -> list[Trend]:
     now = time.time()
     with _cache_lock:
         hit = _cache.get(key)
-        if hit and now - hit[0] < CACHE_SECONDS:
+        if hit and now - hit[0] < ttl:
             return list(hit[1])
     items = loader()
     with _cache_lock:
@@ -157,6 +175,39 @@ def reddit(subreddit: str = "tifu") -> list[Trend]:
     return _cached(f"reddit:{subreddit}", load)
 
 
+def _reddit_feed(subreddits: tuple[str, ...], period: str) -> list[Trend]:
+    """Top posts of several communities at once (Reddit "multireddit" RSS)."""
+    period = period if period in PERIODS else "week"
+    names = "+".join(re.sub(r"[^A-Za-z0-9_]", "", name) for name in subreddits)
+    root = _xml(_get(f"https://www.reddit.com/r/{names}/top/.rss?t={period}&limit=25"))
+    atom = {"a": "http://www.w3.org/2005/Atom"}
+    items = []
+    for entry in root.findall("a:entry", atom):
+        title = _clean(entry.findtext("a:title", namespaces=atom))
+        if not title:
+            continue
+        link = entry.find("a:link", atom)
+        category = entry.find("a:category", atom)
+        body = _clean(entry.findtext("a:content", namespaces=atom))
+        items.append(Trend(
+            title, "reddit",
+            f"r/{category.get('term')}" if category is not None and category.get("term") else "",
+            link.get("href", "") if link is not None else "",
+            [body[:500]] if body else [],
+        ))
+    return items
+
+
+def genre(name: str = "viral", period: str = "week") -> list[Trend]:
+    """What is hitting now in one genre (terror, comedy, drama...)."""
+    name = name if name in GENRES else "viral"
+    period = period if period in PERIODS else "week"
+    # Reddit throttles bursts of requests; genre feeds change slowly, keep them an hour.
+    return _cached(
+        f"genre:{name}:{period}", lambda: _reddit_feed(GENRES[name][1], period), GENRE_CACHE_SECONDS
+    )
+
+
 def wikipedia(language: str = "es") -> list[Trend]:
     language = re.sub(r"[^a-z-]", "", (language or "es").lower())[:8] or "es"
 
@@ -186,6 +237,8 @@ SOURCES = {
     "google_news": google_news,
     "reddit": reddit,
     "wikipedia": wikipedia,
+    # option is "<genre>:<period>", e.g. "terror:week"
+    "genre": lambda option: genre(*(option.split(":", 1) if ":" in option else (option, "week"))),
 }
 
 
@@ -204,11 +257,13 @@ def fetch(source: str, option: str) -> tuple[list[Trend], str]:
 # --- ideas -----------------------------------------------------------------------------------
 
 
-def ideas_prompt(items: list[Trend], mode: str, language: str, count: int, cast: list[str]) -> str:
+def ideas_prompt(items: list[Trend], mode: str, language: str, count: int, cast: list[str],
+                 genre_name: str = "") -> str:
     lines = []
     for item in items[:15]:
         extra = f" ({'; '.join(item.context)[:200]})" if item.context else ""
         lines.append(f"- {item.title}{extra}")
+    tone = f" Genre and tone: {genre_name}; keep every idea in that genre." if genre_name else ""
     if mode == "story":
         goal = (
             f"Turn these trending topics into {count} premises for short narrated stories (30-60 s). "
@@ -228,7 +283,7 @@ def ideas_prompt(items: list[Trend], mode: str, language: str, count: int, cast:
 # Role: Short-form content strategist
 
 ## Goal
-{goal}
+{goal}{tone}
 
 ## Rules
 1. Write everything, titles included, in {language or "Spanish"}.
@@ -241,11 +296,11 @@ def ideas_prompt(items: list[Trend], mode: str, language: str, count: int, cast:
 
 
 def ideas(items: list[Trend], mode: str = "video", language: str = "", count: int = 5,
-          cast: list[str] | None = None) -> list[dict]:
+          cast: list[str] | None = None, genre_name: str = "") -> list[dict]:
     """Ask the configured LLM for content ideas based on the trends."""
     if not items:
         return []
-    prompt = ideas_prompt(items, mode, language, count, cast or [])
+    prompt = ideas_prompt(items, mode, language, count, cast or [], genre_name)
     response = llm._generate_response(prompt)
     if response.startswith("Error: "):
         raise TrendsError(response)

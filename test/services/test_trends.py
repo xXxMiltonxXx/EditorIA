@@ -20,7 +20,7 @@ GOOGLE_TRENDS = b"""<?xml version="1.0" encoding="UTF-8"?>
 
 REDDIT = b"""<?xml version="1.0" encoding="UTF-8"?>
 <feed xmlns="http://www.w3.org/2005/Atom"><title>top</title>
-<entry><title>TIFU by mistaking sawdust for snow</title><link href="https://reddit.test/1"/>
+<entry><title>TIFU by mistaking sawdust for snow</title><link href="https://reddit.test/1"/><category term="tifu" label="r/tifu"/>
 <content type="html">&lt;p&gt;It was not snow.&lt;/p&gt;</content></entry>
 </feed>"""
 
@@ -82,6 +82,23 @@ class TestTrendSources(unittest.TestCase):
             items, error = trends.fetch("google_trends", "US")
         self.assertEqual(items, [])
         self.assertIn("document type", error)
+
+    def test_genre_feed_combines_communities_by_period(self):
+        with patch.object(trends.requests, "get", side_effect=fake_get) as get:
+            items, error = trends.fetch("genre", "comedy:month")
+        self.assertEqual(error, "")
+        url = get.call_args.args[0]
+        self.assertIn("/r/tifu+MaliciousCompliance+funny+ContagiousLaughter/top/.rss?t=month", url)
+        self.assertEqual(items[0].detail, "r/tifu")
+
+    def test_rate_limit_is_reported_plainly(self):
+        with patch.object(trends.requests, "get", return_value=FakeResponse(b"", 429)):
+            items, error = trends.fetch("genre", "terror:day")
+        self.assertEqual((items, error), ([], "rate limited"))
+
+    def test_ideas_keep_the_genre(self):
+        prompt = trends.ideas_prompt([trends.Trend("a", "reddit")], "story", "español", 3, [], "Terror")
+        self.assertIn("Genre and tone: Terror", prompt)
 
     def test_ideas_prompt_and_parsing(self):
         items = [trends.Trend("sawdust snow", "reddit", context=["It was not snow."])]

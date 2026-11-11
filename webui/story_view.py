@@ -273,6 +273,10 @@ def _render_writer(tr) -> None:
         unsafe_allow_html=True,
     )
     library = characters.list_characters()
+    # A restored draft may name a character deleted since: keep only real ones.
+    if "story_cast" in st.session_state:
+        known = {item["id"] for item in library}
+        st.session_state["story_cast"] = [cid for cid in st.session_state["story_cast"] or [] if cid in known]
     premise = st.text_area(tr("Story Premise"), height=90, key="story_premise",
                            placeholder=tr("Story Premise Placeholder"))
     cast = st.multiselect(

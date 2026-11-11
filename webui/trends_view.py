@@ -1,7 +1,8 @@
-"""Trend picker: fill a topic or story premise from what is trending today.
+"""Trend picker: fill a topic or story premise from what is hitting right now.
 
-Nothing is fetched until the picker is switched on; each source is cached for
-30 minutes by the service, so browsing trends costs nothing and stays fast.
+Pick a genre (viral, terror, comedy, drama...) and a period, or switch to
+news and searches per country. Nothing is fetched until the picker is turned
+on; the service caches every feed, so browsing costs nothing.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ import streamlit as st
 
 from app.config import config
 from app.services import trends
+
+NEWS = "news"
 
 
 def _default_country() -> str:
@@ -28,52 +31,78 @@ def _use(target_key: str, text: str) -> None:
 
 def _trend_text(item: trends.Trend, mode: str, tr) -> str:
     if mode == "story":
-        context = f" ({item.context[0][:180]})" if item.context and item.context[0] else ""
+        context = f" ({item.context[0][:220]})" if item.context and item.context[0] else ""
         return f"{tr('Trends Story About')}: {item.title}{context}"
     return item.title
 
 
+def _categories(tr) -> dict[str, str]:
+    labels = {name: f"{emoji} {tr('Genre ' + name)}" for name, (emoji, _subs) in trends.GENRES.items()}
+    labels[NEWS] = f"📰 {tr('Genre news')}"
+    return labels
+
+
+def _pick_news_source(tr, target_key: str) -> tuple[str, str]:
+    labels = {
+        "google_trends": tr("Trends Google"),
+        "google_news": tr("Trends News"),
+        "wikipedia": "Wikipedia",
+    }
+    picked = st.segmented_control(
+        tr("Trends Source"), list(labels.values()), default=labels["google_trends"],
+        key=f"trends_source_{target_key}", label_visibility="collapsed",
+    ) or labels["google_trends"]
+    source = next(key for key, label in labels.items() if label == picked)
+    if source == "wikipedia":
+        option = st.selectbox(tr("Trends Wiki Language"), ["es", "en", "pt"], key=f"trends_wiki_{target_key}")
+        return source, option
+    countries = list(trends.COUNTRIES)
+    saved = str(config.ui.get("trends_geo") or _default_country())
+    country_labels = [f"{code} · {trends.COUNTRIES[code][1]}" for code in countries]
+    chosen = st.selectbox(
+        tr("Trends Country"), country_labels,
+        index=countries.index(saved) if saved in countries else 0, key=f"trends_geo_{target_key}",
+    )
+    option = chosen.split(" · ")[0]
+    config.ui["trends_geo"] = option
+    return source, option
+
+
 def render_trends_picker(tr, target_key: str, mode: str = "video", cast: list[str] | None = None) -> None:
-    """Toggle + panel with today's trends; "Use" fills ``target_key``."""
+    """Toggle + panel with what is trending; "Use" fills ``target_key``."""
     if not st.toggle(tr("Trends Toggle"), key=f"trends_on_{target_key}", help=tr("Trends Help")):
         return
     with st.container(border=True, key=f"trends_panel_{target_key}"):
-        labels = {
-            "google_trends": tr("Trends Google"),
-            "google_news": tr("Trends News"),
-            "reddit": "Reddit",
-            "wikipedia": "Wikipedia",
-        }
-        default = labels["reddit"] if mode == "story" else labels["google_trends"]
-        picked = st.segmented_control(
-            tr("Trends Source"), list(labels.values()), default=default,
-            key=f"trends_source_{target_key}", label_visibility="collapsed",
+        categories = _categories(tr)
+        default = categories["viral"] if mode == "story" else categories[NEWS]
+        picked = st.pills(
+            tr("Trends Category"), list(categories.values()), default=default,
+            key=f"trends_category_{target_key}",
         ) or default
-        source = next(key for key, label in labels.items() if label == picked)
+        category = next(key for key, label in categories.items() if label == picked)
 
-        if source in ("google_trends", "google_news"):
-            countries = list(trends.COUNTRIES)
-            saved = str(config.ui.get("trends_geo") or _default_country())
-            country_labels = [f"{code} · {trends.COUNTRIES[code][1]}" for code in countries]
-            chosen = st.selectbox(
-                tr("Trends Country"), country_labels,
-                index=countries.index(saved) if saved in countries else 0,
-                key=f"trends_geo_{target_key}",
-            )
-            option = chosen.split(" · ")[0]
-            config.ui["trends_geo"] = option
-        elif source == "reddit":
-            option = st.selectbox(
-                tr("Trends Subreddit"), list(trends.STORY_SUBREDDITS), key=f"trends_sub_{target_key}",
-                format_func=lambda name: f"r/{name}",
-            )
+        genre_label = ""
+        if category == NEWS:
+            source, option = _pick_news_source(tr, target_key)
         else:
-            option = st.selectbox(tr("Trends Wiki Language"), ["es", "en", "pt"], key=f"trends_wiki_{target_key}")
+            periods = {"day": tr("Period day"), "week": tr("Period week"), "month": tr("Period month")}
+            period_label = st.segmented_control(
+                tr("Trends Period"), list(periods.values()), default=periods["week"],
+                key=f"trends_period_{target_key}",
+            ) or periods["week"]
+            period = next(key for key, label in periods.items() if label == period_label)
+            source, option = "genre", f"{category}:{period}"
+            genre_label = tr("Genre " + category)
+            st.caption(
+                tr("Trends Genre Sources") + ": "
+                + ", ".join(f"r/{name}" for name in trends.GENRES[category][1])
+            )
 
         with st.spinner(tr("Trends Loading")):
             items, error = trends.fetch(source, option)
         if error:
-            st.warning(f"{tr('Trends Unavailable')} ({error})")
+            message = tr("Trends Rate Limited") if "rate limited" in error else f"{tr('Trends Unavailable')} ({error})"
+            st.warning(message)
             return
         if not items:
             st.caption(tr("Trends Empty"))
@@ -86,7 +115,7 @@ def render_trends_picker(tr, target_key: str, mode: str = "video", cast: list[st
                 try:
                     st.session_state[ideas_key] = trends.ideas(
                         items, mode=mode, language=config.ui.get("video_language") or "español",
-                        count=5, cast=cast,
+                        count=5, cast=cast, genre_name=genre_label,
                     )
                 except Exception as exc:  # the LLM provider explains its own failures
                     st.error(str(exc))
@@ -100,8 +129,8 @@ def render_trends_picker(tr, target_key: str, mode: str = "video", cast: list[st
             row[1].button(tr("Trends Use"), key=f"trends_idea_use_{target_key}_{index}",
                           on_click=_use, args=(target_key, idea["premise"]), use_container_width=True)
 
-        with st.container(height=300, border=False):
-            for index, item in enumerate(items[:20]):
+        with st.container(height=320, border=False):
+            for index, item in enumerate(items[:25]):
                 row = st.columns([6, 1], vertical_alignment="center")
                 detail = html.escape(item.detail) if item.detail else ""
                 row[0].markdown(

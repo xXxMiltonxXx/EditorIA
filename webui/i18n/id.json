@@ -651,6 +651,22 @@
     "Trends Ideas Help": "Your local model reads these trends and suggests 5 ready-to-use ideas.",
     "Trends Thinking": "Thinking of ideas…",
     "Trends Use": "Use",
-    "Trends Story About": "A story about"
+    "Trends Story About": "A story about",
+    "Genre viral": "Most viral",
+    "Genre terror": "Horror",
+    "Genre comedy": "Comedy",
+    "Genre drama": "Drama",
+    "Genre mystery": "Mystery",
+    "Genre revenge": "Revenge",
+    "Genre curiosities": "Curiosities",
+    "Genre motivation": "Motivation",
+    "Genre news": "News and searches",
+    "Trends Category": "What kind of story?",
+    "Trends Period": "What is hitting",
+    "Period day": "Today",
+    "Period week": "This week",
+    "Period month": "This month",
+    "Trends Genre Sources": "Real stories from",
+    "Trends Rate Limited": "Reddit asked for a pause after many requests in a row. Wait a minute or try another category; what was loaded stays cached for an hour."
   }
 }

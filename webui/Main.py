@@ -807,6 +807,11 @@ def _initialize_session_state():
         st.session_state.setdefault(key, value)
 
 
+# Drafts and the last view come back after a browser reload; this must run
+# before the defaults below fill the same keys with empty values.
+from webui import workspace_state  # noqa: E402
+
+workspace_state.restore()
 _initialize_session_state()
 
 
@@ -9918,6 +9923,10 @@ def _render_generation_controls(
 
 def _render_application():
     """按固定顺序渲染顶部栏、弹窗、生成表单和任务结果。"""
+    restored_mode = st.session_state.pop(workspace_state.RESTORE_MODE, None)
+    if restored_mode:
+        st.session_state["app_mode"] = restored_mode
+
     if st.session_state.get("editor_task_id"):
         # Edit mode keeps a static top bar: the task manager and the version
         # check poll on a timer, and a poll that lands with a timeline click
@@ -9928,6 +9937,7 @@ def _render_application():
             _render_brand()
         _mount_motion()
         editor_view.render_editor(tr)
+        workspace_state.persist(st.session_state.get("app_mode", "studio"))
         return
 
     _render_top_bar()
@@ -9935,13 +9945,19 @@ def _render_application():
 
     # Two workspaces: stock-footage videos, and stories with recurring characters.
     modes = [tr("Mode Clips"), tr("Mode Stories")]
+    # "app_mode" outlives the widget: Streamlit drops the state of widgets that
+    # are not drawn (the editor hides this control), and "Back" must return here.
+    stories_mode = st.session_state.get("app_mode") == "stories"
     mode = st.segmented_control(
-        "Mode", modes, default=modes[0], key="app_mode_pick", label_visibility="collapsed"
+        "Mode", modes, default=modes[1] if stories_mode else modes[0],
+        key="app_mode_pick", label_visibility="collapsed",
     )
+    st.session_state["app_mode"] = "stories" if mode == modes[1] else "studio"
     if mode == modes[1]:
         from webui import story_view
 
         story_view.render_stories(tr)
+        workspace_state.persist("stories")
         return
 
     if st.session_state.get("settings_dialog_open", False):
@@ -10007,6 +10023,7 @@ def _render_application():
     # 如果后台任务正在使用配置，配置层会在任务结束时自动应用并落盘最新值。
     if not generation_submitted:
         _save_runtime_config()
+    workspace_state.persist("studio")
 
 
 _render_application()

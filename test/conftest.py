@@ -27,6 +27,8 @@ _SANDBOX_DIR = tempfile.mkdtemp(prefix="test-config-", dir=_STORAGE_DIR)
 _SANDBOX_CONFIG_FILE = os.path.join(_SANDBOX_DIR, "config.toml")
 shutil.copyfile(_TEMPLATE_CONFIG_FILE, _SANDBOX_CONFIG_FILE)
 os.environ["MPT_CONFIG_FILE"] = _SANDBOX_CONFIG_FILE
+# WebUI tests save drafts on every page run; keep them out of the user's workspaces.
+os.environ["MPT_WORKSPACE_DIR"] = os.path.join(_SANDBOX_DIR, "workspaces")
 
 from app.config import config as _config  # noqa: E402  (needs the variable above)
 
@@ -42,3 +44,10 @@ for _key, _value in (("subtitle_display_mode", "sentence"), ("subtitle_animation
 def _sandboxed_config_file():
     yield
     shutil.rmtree(_SANDBOX_DIR, ignore_errors=True)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_workspace():
+    """Every test starts without drafts or a remembered view from another test."""
+    shutil.rmtree(os.environ["MPT_WORKSPACE_DIR"], ignore_errors=True)
+    yield
