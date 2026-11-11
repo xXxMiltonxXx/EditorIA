@@ -1,0 +1,991 @@
+/* ==========================================================================
+   Studio theme
+   Colours come from webui/.streamlit/config.toml ([theme]); this layer adds the
+   editor layout (script | monitor | inspector), glass panes and motion. It
+   loads after styles.css. If a selector stops matching after a Streamlit
+   upgrade, the page falls back to the plain dark Streamlit look.
+   ========================================================================== */
+
+:root {
+    --mpt-bg: #08080b;
+    --mpt-pane: #0f0f14;
+    --mpt-pane-2: #15151b;
+    --mpt-lime: #c8ff2e;
+    --mpt-lime-soft: rgba(200, 255, 46, 0.12);
+    --mpt-violet: #7b61ff;
+    --mpt-line: rgba(255, 255, 255, 0.07);
+    --mpt-line-strong: rgba(255, 255, 255, 0.14);
+    --mpt-text: #ededf0;
+    --mpt-soft: #c4c4cc;
+    --mpt-muted: #8d8d98;
+    --mpt-ease: cubic-bezier(0.16, 1, 0.3, 1);
+    --mpt-pane-height: calc(100vh - 7.4rem);
+}
+
+/* --- Shell ---------------------------------------------------------------- */
+
+[data-testid="stApp"] {
+    background: var(--mpt-bg) !important;
+    color: var(--mpt-text);
+}
+
+[data-testid="stApp"]::before,
+[data-testid="stApp"]::after {
+    content: "";
+    position: fixed;
+    pointer-events: none;
+    z-index: 0;
+}
+
+[data-testid="stApp"]::before {
+    inset: -20vmax;
+    background:
+        radial-gradient(36vmax 28vmax at 12% 0%, rgba(123, 97, 255, 0.16), transparent 60%),
+        radial-gradient(30vmax 24vmax at 55% 10%, rgba(200, 255, 46, 0.07), transparent 62%),
+        radial-gradient(40vmax 30vmax at 95% 100%, rgba(0, 194, 255, 0.07), transparent 60%);
+    filter: blur(10px);
+    animation: mpt-drift 30s ease-in-out infinite alternate;
+}
+
+[data-testid="stApp"]::after {
+    inset: 0;
+    opacity: 0.06;
+    mix-blend-mode: overlay;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+[data-testid="stMain"],
+[data-testid="stMainBlockContainer"] {
+    position: relative;
+    z-index: 1;
+}
+
+/* Use the whole window, like an editor, instead of a centred column. */
+div[data-testid="stMainBlockContainer"] {
+    max-width: none !important;
+    padding: 0.7rem 1.4rem 1.2rem !important;
+}
+
+@keyframes mpt-drift {
+    0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+    100% { transform: translate3d(-4vmax, 3vmax, 0) rotate(8deg); }
+}
+
+@keyframes mpt-rise {
+    from { opacity: 0; transform: translate3d(0, 22px, 0); filter: blur(6px); }
+    to { opacity: 1; transform: none; filter: none; }
+}
+
+@keyframes mpt-shine {
+    0% { transform: translateX(-120%) skewX(-20deg); }
+    60%, 100% { transform: translateX(420%) skewX(-20deg); }
+}
+
+@keyframes mpt-blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: 0.25; }
+}
+
+@keyframes mpt-scene {
+    0% { background-position: 0% 50%; transform: scale(1.05); }
+    50% { background-position: 100% 50%; transform: scale(1.18); }
+    100% { background-position: 0% 50%; transform: scale(1.05); }
+}
+
+@keyframes mpt-progress {
+    from { transform: scaleX(0); }
+    to { transform: scaleX(1); }
+}
+
+/* --- Top bar -------------------------------------------------------------- */
+
+.st-key-top_bar {
+    margin-bottom: 0.2rem;
+    padding: 0.15rem 0 0.7rem;
+    border-bottom: 1px solid var(--mpt-line);
+}
+
+.mpt-brand > span:first-child {
+    align-items: center !important;
+}
+
+.mpt-brand__mark {
+    position: relative;
+    flex: 0 0 auto;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 0.65rem;
+    background:
+        radial-gradient(circle at 30% 25%, rgba(255, 255, 255, 0.55), transparent 45%),
+        linear-gradient(135deg, var(--mpt-lime), #7dff7a 55%, #2de0c6);
+    box-shadow: 0 0 0 1px rgba(200, 255, 46, 0.4), 0 8px 26px -8px rgba(200, 255, 46, 0.6);
+}
+
+.mpt-brand__mark::after {
+    content: "";
+    position: absolute;
+    left: 0.78rem;
+    top: 0.55rem;
+    border-left: 0.7rem solid #0b0b0e;
+    border-top: 0.45rem solid transparent;
+    border-bottom: 0.45rem solid transparent;
+}
+
+.mpt-brand__name {
+    color: #f4f4f6;
+    font-family: "Space Grotesk", var(--st-font, sans-serif) !important;
+    font-size: 1.4rem !important;
+    font-weight: 700 !important;
+    letter-spacing: -0.02em !important;
+}
+
+.mpt-brand__turbo {
+    margin-left: 0.06em;
+    color: var(--mpt-lime);
+    font-style: italic;
+}
+
+.mpt-brand__version {
+    padding: 0.14rem 0.5rem;
+    border: 1px solid var(--mpt-line-strong);
+    border-radius: 999px;
+    color: var(--mpt-muted) !important;
+    font-size: 0.7rem !important;
+    opacity: 1 !important;
+}
+
+.mpt-brand__version:hover {
+    border-color: rgba(200, 255, 46, 0.5);
+    color: var(--mpt-lime) !important;
+    text-decoration: none !important;
+}
+
+.mpt-brand__status {
+    display: inline-flex;
+    gap: 0.4rem;
+    margin-left: 0.6rem;
+    padding-left: 0.9rem;
+    border-left: 1px solid var(--mpt-line);
+}
+
+.mpt-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.45rem;
+    padding: 0.28rem 0.65rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.03);
+    color: var(--mpt-soft);
+    font-family: var(--st-font, sans-serif);
+    font-size: 0.74rem;
+    font-weight: 500;
+    letter-spacing: 0;
+    white-space: nowrap;
+}
+
+.mpt-pill b {
+    color: var(--mpt-muted);
+    font-size: 0.66rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+}
+
+.mpt-pill::before {
+    content: "";
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    background: var(--mpt-lime);
+    box-shadow: 0 0 8px rgba(200, 255, 46, 0.8);
+}
+
+/* --- Three-pane grid ------------------------------------------------------ */
+
+div[class*="st-key-main_settings_grid"] {
+    margin-top: 0.4rem;
+}
+
+/* Every pane is a card of the same family: dark glass, hairline border. */
+.st-key-panel_script,
+.st-key-monitor,
+.st-key-inspector {
+    position: relative;
+    isolation: isolate;
+    border: 1px solid var(--mpt-line) !important;
+    border-radius: 20px !important;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82)) !important;
+    box-shadow: 0 30px 60px -40px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(16px);
+    animation: mpt-rise 0.9s var(--mpt-ease) both;
+}
+
+.st-key-panel_script { animation-delay: 0.05s; padding: 1.1rem 1.1rem 1.2rem !important; }
+.st-key-monitor { animation-delay: 0.12s; padding: 1rem 1.1rem 1.1rem !important; }
+.st-key-inspector { animation-delay: 0.19s; padding: 0.7rem 1rem 1.1rem !important; }
+
+/* Cursor spotlight; --mx/--my follow the pointer (set by the motion script). */
+.st-key-panel_script::before,
+.st-key-monitor::before,
+.st-key-inspector::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    border-radius: inherit;
+    background: radial-gradient(380px circle at var(--mx, 50%) var(--my, -30%), rgba(200, 255, 46, 0.06), transparent 60%);
+    opacity: 0;
+    transition: opacity 0.4s;
+    pointer-events: none;
+}
+
+.st-key-panel_script:hover::before,
+.st-key-monitor:hover::before,
+.st-key-inspector:hover::before {
+    opacity: 1;
+}
+
+/* Desktop: the panes fill the window and scroll on their own, like an editor. */
+@media (min-width: 1100px) {
+    .st-key-panel_script,
+    .st-key-monitor,
+    .st-key-inspector {
+        height: var(--mpt-pane-height) !important;
+        max-height: var(--mpt-pane-height) !important;
+        flex: 0 0 auto !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+    }
+
+    .st-key-monitor {
+        display: flex !important;
+        flex-direction: column !important;
+    }
+}
+
+/* Tablet and phone: stack the panes, monitor first. */
+@media (max-width: 1099px) {
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"] {
+        flex-wrap: wrap !important;
+        gap: 1rem !important;
+    }
+
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"] {
+        flex: 1 1 100% !important;
+        width: 100% !important;
+        min-width: 100% !important;
+    }
+
+    div[class*="st-key-main_settings_grid"]
+        > div[data-testid="stLayoutWrapper"]
+        > div[data-testid="stHorizontalBlock"]
+        > div[data-testid="stColumn"]:nth-child(2) {
+        order: -1;
+    }
+}
+
+/* The script is the main content of the left pane: give it room to breathe. */
+@media (min-width: 1100px) {
+    /* The stage takes the height the monitor controls leave free. */
+    .st-key-monitor_stage {
+        min-height: max(320px, calc(var(--mpt-pane-height) - 22.5rem)) !important;
+    }
+
+    .mpt-phone {
+        width: clamp(150px, 24vh, 240px) !important;
+    }
+
+    .mpt-phone__hook { font-size: clamp(0.7rem, 1.4vh, 0.95rem) !important; }
+    .mpt-phone__caption { font-size: clamp(0.8rem, 1.6vh, 1.1rem) !important; }
+
+    .st-key-video_script textarea {
+        min-height: clamp(160px, calc(var(--mpt-pane-height) - 41rem), 420px) !important;
+    }
+
+    .st-key-video_subject textarea {
+        min-height: 92px !important;
+    }
+}
+
+.st-key-video_subject textarea {
+    font-size: 1rem !important;
+}
+
+/* --- Edit mode ------------------------------------------------------------ */
+
+.st-key-editor_header {
+    gap: 0.6rem !important;
+    margin: 0.35rem 0 0.7rem;
+}
+
+.mpt-editor-title {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    min-width: 0;
+    margin-right: auto;
+    padding-left: 0.4rem;
+    color: #f4f4f6;
+    font-family: "Space Grotesk", var(--st-font, sans-serif);
+    font-size: 1.1rem;
+}
+
+.mpt-editor-title b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.st-key-editor_inspector,
+.st-key-editor_monitor,
+.st-key-editor_side,
+.st-key-editor_timeline_pane {
+    border: 1px solid var(--mpt-line) !important;
+    border-radius: 20px !important;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82)) !important;
+    box-shadow: 0 30px 60px -40px rgba(0, 0, 0, 0.95), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    backdrop-filter: blur(16px);
+    animation: mpt-rise 0.8s var(--mpt-ease) both;
+}
+
+.st-key-editor_timeline_pane {
+    margin-top: 0.9rem;
+    padding: 0.8rem 1rem 0.9rem !important;
+}
+
+@media (min-width: 1100px) {
+    .st-key-editor_inspector,
+    .st-key-editor_monitor,
+    .st-key-editor_side {
+        height: calc(100vh - 25rem) !important;
+        min-height: 420px;
+        flex: 0 0 auto !important;
+        overflow-y: auto !important;
+        overscroll-behavior: contain;
+    }
+
+    .st-key-editor_monitor video {
+        max-height: calc(100vh - 33rem);
+    }
+}
+
+.st-key-editor_monitor video {
+    display: block;
+    width: auto !important;
+    max-width: 100%;
+    min-height: 240px;
+    margin: 0 auto;
+    border-radius: 14px;
+    background: #000;
+}
+
+.st-key-editor_inspector [data-testid="stImage"] img {
+    border-radius: 12px;
+}
+
+.st-key-editor_side [role="tablist"] {
+    gap: 0.25rem;
+    padding: 0.3rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 999px;
+    background: rgba(10, 10, 13, 0.92);
+}
+
+.st-key-editor_side [role="tab"] {
+    flex: 1 1 0;
+    justify-content: center;
+    border-radius: 999px !important;
+    color: var(--mpt-muted) !important;
+}
+
+.st-key-editor_side [role="tab"][aria-selected="true"] {
+    background: linear-gradient(100deg, rgba(200, 255, 46, 0.2), rgba(125, 255, 122, 0.12)) !important;
+    color: var(--mpt-lime) !important;
+}
+
+.st-key-editor_side [role="tab"] > div:not([data-testid="stMarkdownContainer"]) {
+    display: none !important;
+}
+
+/* Pane heading: number chip, title, hairline. */
+.mpt-panel-head {
+    display: flex;
+    align-items: center;
+    gap: 0.7rem;
+    margin-bottom: 0.2rem;
+}
+
+.mpt-panel-head__num {
+    display: inline-grid;
+    place-items: center;
+    min-width: 1.9rem;
+    height: 1.9rem;
+    border: 1px solid rgba(200, 255, 46, 0.32);
+    border-radius: 0.6rem;
+    background: var(--mpt-lime-soft);
+    color: var(--mpt-lime);
+    font-family: "Space Grotesk", monospace;
+    font-size: 0.75rem;
+    font-weight: 700;
+}
+
+.mpt-panel-head__title {
+    color: #f4f4f6;
+    font-family: "Space Grotesk", var(--st-font, sans-serif);
+    font-size: 1.05rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    white-space: nowrap;
+}
+
+.mpt-panel-head__line {
+    flex: 1 1 auto;
+    height: 1px;
+    background: linear-gradient(90deg, var(--mpt-line-strong), transparent);
+}
+
+/* --- Inspector (tabs) ----------------------------------------------------- */
+
+/* The tab panels reuse the old cards; inside the inspector they are plain. */
+.st-key-inspector div[class*="st-key-panel_"] {
+    padding: 0.35rem 0.1rem 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: none !important;
+    box-shadow: none !important;
+    backdrop-filter: none;
+}
+
+.st-key-inspector .mpt-panel-head {
+    display: none;
+}
+
+.st-key-inspector [role="tablist"] {
+    position: sticky;
+    top: -0.7rem;
+    z-index: 5;
+    gap: 0.25rem;
+    margin: 0 -0.2rem 0.4rem;
+    padding: 0.3rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 999px;
+    background: rgba(10, 10, 13, 0.92);
+    backdrop-filter: blur(12px);
+}
+
+/* Streamlit draws the selected-tab underline inside each tab. */
+.st-key-inspector [role="tab"] > div:not([data-testid="stMarkdownContainer"]),
+.st-key-inspector [role="tablist"] > :not([role="tab"]) {
+    display: none !important;
+}
+
+.st-key-inspector [role="tab"] {
+    flex: 1 1 0;
+    justify-content: center;
+    height: 2.3rem;
+    padding: 0 0.9rem !important;
+    border-radius: 999px !important;
+    color: var(--mpt-muted) !important;
+    transition: background 0.25s, color 0.25s;
+}
+
+.st-key-inspector [role="tab"] p {
+    font-size: 0.86rem !important;
+    font-weight: 600 !important;
+}
+
+.st-key-inspector [role="tab"]:hover {
+    color: var(--mpt-text) !important;
+    background: rgba(255, 255, 255, 0.04);
+}
+
+.st-key-inspector [role="tab"][aria-selected="true"] {
+    background: linear-gradient(100deg, rgba(200, 255, 46, 0.2), rgba(125, 255, 122, 0.12)) !important;
+    color: var(--mpt-lime) !important;
+    box-shadow: inset 0 0 0 1px rgba(200, 255, 46, 0.35);
+}
+
+/* --- Monitor -------------------------------------------------------------- */
+
+.mpt-monitor-head {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+}
+
+.mpt-rec {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: #ff4d5e;
+    box-shadow: 0 0 10px rgba(255, 77, 94, 0.8);
+    animation: mpt-blink 1.6s ease-in-out infinite;
+}
+
+.mpt-monitor-head__title {
+    flex: 1 1 auto;
+    color: #f4f4f6;
+    font-family: "Space Grotesk", var(--st-font, sans-serif);
+    font-size: 1.05rem;
+    font-weight: 600;
+}
+
+.mpt-tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+    margin-top: 0.55rem;
+}
+
+.mpt-tag {
+    padding: 0.22rem 0.6rem;
+    border-radius: 999px;
+    background: rgba(200, 255, 46, 0.1);
+    color: var(--mpt-lime);
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+}
+
+.mpt-tag--ghost {
+    border: 1px solid var(--mpt-line-strong);
+    background: transparent;
+    color: var(--mpt-soft);
+}
+
+/* Stage: the video or the demo phone, centred on a dark grid. */
+.st-key-monitor_stage {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 330px;
+    margin: 0.4rem 0 0.2rem;
+    padding: 1rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 16px;
+    background:
+        radial-gradient(circle at 50% 40%, rgba(200, 255, 46, 0.06), transparent 60%),
+        linear-gradient(rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+        linear-gradient(90deg, rgba(255, 255, 255, 0.025) 1px, transparent 1px) 0 0 / 24px 24px,
+        #0a0a0d;
+}
+
+.st-key-monitor_stage [data-testid="stCaptionContainer"] {
+    text-align: center;
+}
+
+/* Vertical videos must fit the pane instead of growing with its width. */
+.st-key-monitor video {
+    display: block;
+    width: auto !important;
+    max-width: 100%;
+    max-height: calc(var(--mpt-pane-height) - 20rem);
+    min-height: 260px;
+    margin: 0 auto;
+    border-radius: 14px;
+    background: #000;
+    box-shadow: 0 30px 60px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(255, 255, 255, 0.08);
+}
+
+.mpt-stage {
+    position: relative;
+    display: grid;
+    place-items: center;
+    min-height: 300px;
+    perspective: 1100px;
+}
+
+.mpt-glow {
+    position: absolute;
+    width: 60%;
+    aspect-ratio: 1;
+    border-radius: 50%;
+    background: radial-gradient(circle, rgba(200, 255, 46, 0.18), rgba(123, 97, 255, 0.1) 45%, transparent 70%);
+    filter: blur(30px);
+}
+
+.mpt-phone {
+    position: relative;
+    width: 150px;
+    aspect-ratio: 9 / 18.5;
+    padding: 6px;
+    border-radius: 26px;
+    background: linear-gradient(160deg, #2a2a33, #0f0f13 60%);
+    box-shadow:
+        0 0 0 1px rgba(255, 255, 255, 0.1),
+        0 40px 80px -20px rgba(0, 0, 0, 0.8),
+        0 0 60px -10px rgba(200, 255, 46, 0.25);
+    transform: rotateY(-12deg) rotateX(5deg);
+    transform-style: preserve-3d;
+}
+
+.mpt-phone__screen {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    border-radius: 21px;
+    background: #111;
+}
+
+.mpt-phone__scene {
+    position: absolute;
+    inset: 0;
+    background:
+        radial-gradient(circle at 30% 30%, rgba(255, 196, 120, 0.55), transparent 45%),
+        radial-gradient(circle at 75% 70%, rgba(120, 60, 20, 0.9), transparent 55%),
+        linear-gradient(130deg, #3a1d0b, #7a4318, #2a1307, #c47a35);
+    background-size: 220% 220%;
+    animation: mpt-scene 9s ease-in-out infinite;
+}
+
+.mpt-phone__scene::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.35), transparent 35%, transparent 55%, rgba(0, 0, 0, 0.55));
+}
+
+.mpt-phone__hook {
+    position: absolute;
+    top: 13%;
+    left: 8%;
+    right: 8%;
+    padding: 0.3rem;
+    border-radius: 0.4rem;
+    background: rgba(0, 0, 0, 0.45);
+    color: var(--mpt-lime);
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.1;
+    text-align: center;
+}
+
+.mpt-phone__caption {
+    position: absolute;
+    top: 52%;
+    left: 8%;
+    right: 8%;
+    color: #fff;
+    font-size: 0.8rem;
+    font-weight: 800;
+    line-height: 1.2;
+    text-align: center;
+    text-shadow: 0 2px 0 #000, 0 0 6px rgba(0, 0, 0, 0.8);
+}
+
+.mpt-phone__caption span {
+    display: inline-block;
+}
+
+.mpt-phone__progress {
+    position: absolute;
+    left: 8%;
+    right: 8%;
+    bottom: 6%;
+    height: 3px;
+    overflow: hidden;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.mpt-phone__progress i {
+    display: block;
+    height: 100%;
+    background: var(--mpt-lime);
+    transform-origin: left;
+    animation: mpt-progress 9s linear infinite;
+}
+
+/* Pipeline track under the button: five steps, lit when ready. */
+.mpt-track {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 0.35rem;
+    margin: 0.2rem 0 0 !important;
+    padding: 0 !important;
+    list-style: none;
+}
+
+.mpt-track li {
+    position: relative;
+    margin: 0 !important;
+    padding: 0.55rem 0.5rem 0.45rem;
+    overflow: hidden;
+    border: 1px solid var(--mpt-line);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    color: var(--mpt-muted);
+    font-size: 0.74rem;
+    font-weight: 600;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.mpt-track li span {
+    display: block;
+    margin-bottom: 0.1rem;
+    color: #5d5d66;
+    font-family: "Space Grotesk", monospace;
+    font-size: 0.66rem;
+}
+
+.mpt-track li::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 2px;
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.mpt-track li.is-ready {
+    color: var(--mpt-text);
+}
+
+.mpt-track li.is-ready span {
+    color: var(--mpt-lime);
+}
+
+.mpt-track li.is-ready::after {
+    background: linear-gradient(90deg, var(--mpt-lime), #2de0c6);
+    box-shadow: 0 0 10px rgba(200, 255, 46, 0.7);
+}
+
+/* --- Form controls -------------------------------------------------------- */
+
+label[data-testid="stWidgetLabel"] p {
+    color: var(--mpt-soft) !important;
+    font-size: 0.8rem !important;
+    font-weight: 500 !important;
+}
+
+/* Disabled controls stay readable on the dark panes. */
+label[data-testid="stWidgetLabel"][aria-disabled="true"] p,
+[data-testid="stCheckbox"] label:has(input:disabled) p {
+    color: #6c6c76 !important;
+}
+
+[data-testid="stCaptionContainer"],
+[data-testid="stCaptionContainer"] p {
+    color: var(--mpt-muted) !important;
+}
+
+div[data-baseweb="select"] > div,
+div[data-baseweb="input"],
+div[data-baseweb="textarea"] {
+    border-color: var(--mpt-line-strong) !important;
+    background-color: rgba(255, 255, 255, 0.035) !important;
+    transition: border-color 0.25s, box-shadow 0.25s, background 0.25s !important;
+}
+
+div[data-baseweb="select"] > div:hover,
+div[data-baseweb="input"]:hover,
+div[data-baseweb="textarea"]:hover {
+    border-color: rgba(255, 255, 255, 0.24) !important;
+}
+
+div[data-baseweb="select"] > div:focus-within,
+div[data-baseweb="input"]:focus-within,
+div[data-baseweb="textarea"]:focus-within {
+    border-color: rgba(200, 255, 46, 0.7) !important;
+    box-shadow: 0 0 0 4px rgba(200, 255, 46, 0.12) !important;
+}
+
+textarea {
+    line-height: 1.5 !important;
+}
+
+/* Secondary buttons: quiet outlines that light up in lime. */
+button[kind="secondary"],
+button[kind="tertiary"] {
+    transition: border-color 0.25s, color 0.25s, background 0.25s, transform 0.25s var(--mpt-ease) !important;
+}
+
+div[data-testid="stMainBlockContainer"] button[kind="secondary"] {
+    border-color: var(--mpt-line-strong) !important;
+    background: rgba(255, 255, 255, 0.03) !important;
+}
+
+div[data-testid="stMainBlockContainer"] button[kind="secondary"]:not(:disabled):hover {
+    border-color: rgba(200, 255, 46, 0.6) !important;
+    background: rgba(200, 255, 46, 0.06) !important;
+    color: var(--mpt-lime) !important;
+    transform: translateY(-1px);
+}
+
+/* Primary buttons: lime with dark text. */
+button[kind="primary"] {
+    color: #0b0b0e !important;
+    font-weight: 700 !important;
+    box-shadow: 0 10px 30px -12px rgba(200, 255, 46, 0.6);
+    transition: box-shadow 0.3s, filter 0.3s !important;
+}
+
+button[kind="primary"] p {
+    color: #0b0b0e !important;
+    font-weight: 700 !important;
+}
+
+button[kind="primary"]:not(:disabled):hover {
+    filter: brightness(1.06);
+    box-shadow: 0 16px 44px -10px rgba(200, 255, 46, 0.75);
+}
+
+/* Generate: the one big action, in the monitor, with a light sweep. */
+.st-key-generate_video_button {
+    margin: 0.5rem 0 0.3rem;
+}
+
+.st-key-generate_video_button button {
+    position: relative;
+    overflow: hidden;
+    min-height: 3.4rem !important;
+    border: 0 !important;
+    background: linear-gradient(100deg, var(--mpt-lime), #9dff4f 50%, var(--mpt-lime)) !important;
+    box-shadow:
+        0 0 0 1px rgba(200, 255, 46, 0.45),
+        0 18px 50px -15px rgba(200, 255, 46, 0.6) !important;
+}
+
+.st-key-generate_video_button button p {
+    font-family: "Space Grotesk", var(--st-font, sans-serif) !important;
+    font-size: 1.05rem !important;
+    letter-spacing: 0.01em;
+}
+
+.st-key-generate_video_button button p::after {
+    content: "  \2192";
+}
+
+.st-key-generate_video_button button::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    width: 25%;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.55), transparent);
+    animation: mpt-shine 3.8s ease-in-out infinite;
+    pointer-events: none;
+}
+
+/* Disabled means "not possible yet": no glow, no sweep, clearly off. */
+.st-key-generate_video_button button:disabled,
+.st-key-editor_render button:disabled {
+    background: rgba(255, 255, 255, 0.06) !important;
+    box-shadow: none !important;
+    filter: none;
+    cursor: not-allowed;
+}
+
+.st-key-generate_video_button button:disabled p,
+.st-key-editor_render button:disabled p {
+    color: var(--mpt-muted) !important;
+}
+
+.st-key-generate_video_button button:disabled::after {
+    display: none;
+}
+
+/* Expanders blend into the panes. */
+details[data-testid="stExpander"],
+div[data-testid="stExpander"] details {
+    border-color: var(--mpt-line) !important;
+    border-radius: 12px !important;
+    background: rgba(255, 255, 255, 0.015);
+}
+
+/* Popovers and dialogs keep the glass look. */
+div[data-testid="stPopoverBody"],
+div[role="dialog"] {
+    border: 1px solid var(--mpt-line-strong) !important;
+    background: rgba(17, 17, 22, 0.96) !important;
+    backdrop-filter: blur(18px);
+}
+
+/* Onboarding tour (Driver.js popover). */
+.driver-popover {
+    border: 1px solid var(--mpt-line-strong) !important;
+    border-radius: 16px !important;
+    background: #121217 !important;
+    color: #e7e7ea !important;
+    box-shadow: 0 30px 80px -20px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(200, 255, 46, 0.12) !important;
+}
+
+.driver-popover-title {
+    color: #f5f5f7 !important;
+    font-family: "Space Grotesk", var(--st-font, sans-serif) !important;
+}
+
+.driver-popover-description,
+.driver-popover-progress-text {
+    color: var(--mpt-muted) !important;
+}
+
+.driver-popover-footer button {
+    border: 1px solid var(--mpt-line-strong) !important;
+    border-radius: 999px !important;
+    background: transparent !important;
+    color: #e7e7ea !important;
+    text-shadow: none !important;
+}
+
+.driver-popover-footer .driver-popover-next-btn {
+    border-color: transparent !important;
+    background: var(--mpt-lime) !important;
+    color: #0b0b0e !important;
+    font-weight: 700 !important;
+}
+
+.driver-popover-arrow-side-bottom,
+.driver-popover-arrow-side-top,
+.driver-popover-arrow-side-left,
+.driver-popover-arrow-side-right {
+    border-color: transparent !important;
+}
+
+.driver-popover-arrow-side-bottom { border-bottom-color: #121217 !important; }
+.driver-popover-arrow-side-top { border-top-color: #121217 !important; }
+.driver-popover-arrow-side-left { border-left-color: #121217 !important; }
+.driver-popover-arrow-side-right { border-right-color: #121217 !important; }
+
+/* Thin, quiet scrollbars. */
+* {
+    scrollbar-width: thin;
+    scrollbar-color: #2c2c35 transparent;
+}
+
+@media (max-width: 1300px) {
+    .mpt-brand__status {
+        display: none;
+    }
+}
+
+@media (max-width: 700px) {
+    div[data-testid="stMainBlockContainer"] {
+        padding: 0.6rem 0.8rem 2rem !important;
+    }
+
+    .mpt-panel-head__title {
+        white-space: normal;
+    }
+
+    .mpt-track {
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *,
+    *::before,
+    *::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+    }
+}

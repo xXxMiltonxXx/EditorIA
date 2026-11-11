@@ -1,0 +1,28 @@
+[browser]
+gatherUsageStats = false
+
+[client]
+toolbarMode = "minimal"
+
+[logger]
+hideWelcomeMessage = true
+
+# Studio theme: dark cinematic base with a neon lime accent. Streamlit reads
+# this file because it sits next to Main.py, whatever launcher starts the app.
+# webui/studio.css adds the glass panels and motion on top of these colours.
+[theme]
+base = "dark"
+primaryColor = "#C8FF2E"
+backgroundColor = "#08080B"
+secondaryBackgroundColor = "#15151B"
+textColor = "#EDEDF0"
+linkColor = "#C8FF2E"
+borderColor = "#2A2A33"
+showWidgetBorder = true
+baseRadius = "12px"
+buttonRadius = "full"
+baseFontSize = 15
+font = "Inter:https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap"
+headingFont = "Space Grotesk:https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;600;700&display=swap"
+headingFontWeights = [700, 700, 600, 600, 600, 600]
+codeFont = "monospace"
