@@ -317,6 +317,82 @@ div[class*="st-key-main_settings_grid"] {
     font-size: 1rem !important;
 }
 
+/* --- View switch skeleton ------------------------------------------------- */
+/* Shown on click while Python builds the next view; removed when it exists. */
+
+#mpt-switch-overlay {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 999;
+    padding: 0 1.4rem 1.2rem;
+    background: var(--mpt-bg);
+    opacity: 0;
+    transition: opacity 0.12s ease-out;
+    pointer-events: none;
+}
+
+#mpt-switch-overlay.is-on {
+    opacity: 1;
+    pointer-events: auto;
+}
+
+.mpt-skel-row {
+    display: flex;
+    gap: 1rem;
+    height: calc(100% - 0.2rem);
+}
+
+#mpt-switch-overlay:has(.mpt-skel-timeline) .mpt-skel-row {
+    height: calc(100% - 9.5rem);
+}
+
+.mpt-skel-pane {
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+    padding: 1.2rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82));
+}
+
+.mpt-skel-line,
+.mpt-skel-block,
+.mpt-skel-timeline i {
+    display: block;
+    border-radius: 10px;
+    background: linear-gradient(90deg, rgba(255, 255, 255, 0.04) 25%, rgba(255, 255, 255, 0.10) 37%, rgba(255, 255, 255, 0.04) 63%);
+    background-size: 400% 100%;
+    animation: mpt-skel-shimmer 1.3s ease-in-out infinite;
+}
+
+.mpt-skel-line { height: 0.9rem; width: 100%; }
+.mpt-skel-line.w40 { width: 40%; height: 1.2rem; }
+.mpt-skel-line.w55 { width: 55%; }
+.mpt-skel-line.w70 { width: 70%; }
+.mpt-skel-block { flex: 1 1 auto; min-height: 120px; max-height: 360px; border-radius: 14px; }
+
+.mpt-skel-timeline {
+    display: flex;
+    gap: 6px;
+    height: 8.5rem;
+    margin-top: 1rem;
+    padding: 1.2rem 1rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 20px;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82));
+}
+
+.mpt-skel-timeline i { flex: 1; }
+
+@keyframes mpt-skel-shimmer {
+    0% { background-position: 100% 50%; }
+    100% { background-position: 0 50%; }
+}
+
 /* --- Stories --------------------------------------------------------------- */
 
 .st-key-app_mode_pick {

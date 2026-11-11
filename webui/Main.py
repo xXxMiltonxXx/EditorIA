@@ -1998,6 +1998,83 @@ _MOTION_COMPONENT = st.components.v2.component(
                 panel.style.setProperty("--my", (event.clientY - rect.top) + "px");
             }, { passive: true });
 
+            // View switches (studio / stories / editor) rerun the whole page in
+            // Python. Cover the old view with a skeleton of the next one right on
+            // click, and remove it the moment the new view is really there.
+            const VIEW_ANCHORS = {
+                studio: ".st-key-monitor",
+                stories: ".st-key-story_board",
+                editor: ".st-key-editor_monitor",
+            };
+            const LAYOUTS = {
+                studio: [[1, 1.08, 1.22], false],
+                stories: [[1, 1.6, 0.9], false],
+                editor: [[1, 1.05, 1.25], true],
+            };
+            const currentView = () => Object.keys(VIEW_ANCHORS).find((view) => document.querySelector(VIEW_ANCHORS[view]));
+            const targetView = (button) => {
+                const modes = button.closest(".st-key-app_mode_pick");
+                if (modes) {
+                    const index = [...modes.querySelectorAll("button")].indexOf(button);
+                    return index === 1 ? "stories" : "studio";
+                }
+                const host = button.closest("[class*='st-key-']");
+                const key = host ? [...host.classList].find((name) => name.startsWith("st-key-")) : "";
+                if (key === "st-key-monitor_open_editor" || (key && key.startsWith("st-key-open-editor-"))) {
+                    // "Back" returns to the workspace the editor was opened from.
+                    window.__mptReturnView = currentView() || "studio";
+                    return "editor";
+                }
+                if (key === "st-key-editor_back") return window.__mptReturnView || "studio";
+                return null;
+            };
+            const skeleton = (view) => {
+                const [columns, timeline] = LAYOUTS[view];
+                const pane = (grow) =>
+                    '<div class="mpt-skel-pane" style="flex:' + grow + '">' +
+                    '<i class="mpt-skel-line w40"></i><i class="mpt-skel-block"></i>' +
+                    '<i class="mpt-skel-line"></i><i class="mpt-skel-line w70"></i>' +
+                    '<i class="mpt-skel-line"></i><i class="mpt-skel-line w55"></i></div>';
+                return '<div class="mpt-skel-row">' + columns.map(pane).join("") + "</div>" +
+                    (timeline ? '<div class="mpt-skel-timeline">' + '<i></i>'.repeat(9) + "</div>" : "");
+            };
+            let overlay = null, observer = null, safety = 0;
+            const hide = () => {
+                if (observer) observer.disconnect();
+                clearTimeout(safety);
+                if (overlay) {
+                    overlay.classList.remove("is-on");
+                    const old = overlay;
+                    setTimeout(() => old.remove(), 220);
+                    overlay = null;
+                }
+            };
+            const show = (view, from) => {
+                hide();
+                const header = document.querySelector(".st-key-app_mode_pick") || document.querySelector(".st-key-top_bar");
+                const top = header ? header.getBoundingClientRect().bottom + 8 : 120;
+                overlay = document.createElement("div");
+                overlay.id = "mpt-switch-overlay";
+                overlay.style.top = top + "px";
+                overlay.innerHTML = skeleton(view);
+                document.body.appendChild(overlay);
+                requestAnimationFrame(() => overlay && overlay.classList.add("is-on"));
+                const ready = () =>
+                    document.querySelector(VIEW_ANCHORS[view]) &&
+                    (!from || from === view || !document.querySelector(VIEW_ANCHORS[from]));
+                observer = new MutationObserver(() => { if (ready()) hide(); });
+                observer.observe(document.body, { childList: true, subtree: true });
+                // Never trap the user behind a skeleton if a rerun fails.
+                safety = setTimeout(hide, 15000);
+            };
+            document.addEventListener("click", (event) => {
+                const button = event.target.closest && event.target.closest("button");
+                if (!button || button.disabled) return;
+                const view = targetView(button);
+                const from = currentView();
+                if (view && view !== from) show(view, from);
+            }, true);
+
             if (reduce) return;
             const script = document.createElement("script");
             script.src = "https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js";
