@@ -211,6 +211,133 @@ def build_claude_code_env(base_env=None):
     return env, removed
 
 
+def _claude_cli_fallbacks() -> list[str]:
+    """Where the official installers put the CLI when PATH is not updated yet.
+
+    winget and the native installer change PATH for new shells only, so a
+    WebUI that was already running would not find a freshly installed CLI.
+    """
+    home = os.path.expanduser("~")
+    local = os.environ.get("LOCALAPPDATA", os.path.join(home, "AppData", "Local"))
+    roaming = os.environ.get("APPDATA", os.path.join(home, "AppData", "Roaming"))
+    candidates = [
+        os.path.join(local, "Microsoft", "WinGet", "Links", "claude.exe"),
+        os.path.join(home, ".local", "bin", "claude.exe"),
+        os.path.join(home, ".local", "bin", "claude"),
+        os.path.join(roaming, "npm", "claude.cmd"),
+    ]
+    packages = os.path.join(local, "Microsoft", "WinGet", "Packages")
+    try:
+        for name in sorted(os.listdir(packages)):
+            if name.startswith("Anthropic.ClaudeCode"):
+                candidates.append(os.path.join(packages, name, "claude.exe"))
+    except OSError:
+        pass
+    return candidates
+
+
+def find_claude_cli(configured: str = "") -> str:
+    """Path of the claude CLI, or "" when it is not installed."""
+    configured = (configured or "").strip() or "claude"
+    found = shutil.which(configured)
+    if found:
+        return found
+    if os.path.isfile(configured):
+        return configured
+    if configured == "claude":
+        for candidate in _claude_cli_fallbacks():
+            if os.path.isfile(candidate):
+                return candidate
+    return ""
+
+
+def claude_auth_status(app_config=None) -> dict:
+    """Whether the Claude subscription can be used: installed and signed in."""
+    runtime_app_config = app_config if app_config is not None else config.app
+    cli = find_claude_cli(runtime_app_config.get("claude_code_cli_path", ""))
+    status = {"installed": bool(cli), "logged_in": False, "method": "", "cli": cli}
+    if not cli:
+        return status
+    env, _ = build_claude_code_env()
+    try:
+        completed = subprocess.run(
+            [cli, "auth", "status"], capture_output=True, text=True,
+            encoding="utf-8", errors="replace", timeout=20, env=env,
+        )
+        data = json.loads((completed.stdout or "").strip() or "{}")
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return status
+    status["logged_in"] = bool(data.get("loggedIn"))
+    status["method"] = str(data.get("authMethod") or "")
+    return status
+
+
+def open_claude_login(app_config=None) -> bool:
+    """Open a console window where the user signs in to Claude (Windows only)."""
+    runtime_app_config = app_config if app_config is not None else config.app
+    cli = find_claude_cli(runtime_app_config.get("claude_code_cli_path", ""))
+    if not cli or os.name != "nt":
+        return False
+    env, _ = build_claude_code_env()
+    subprocess.Popen(
+        [cli, "auth", "login"], env=env,
+        creationflags=getattr(subprocess, "CREATE_NEW_CONSOLE", 0),
+    )
+    return True
+
+
+# --- per-task model routing -------------------------------------------------------------
+# Long creative writing (video scripts, stories) can use a stronger model than
+# the quick tasks (keywords, hook titles, trend ideas), which keep the main one.
+WRITER_PROVIDER_KEY = "writer_llm_provider"
+
+
+def writer_provider(app_config=None) -> str:
+    """The provider that writes scripts and stories ("" = the main model)."""
+    runtime_app_config = app_config if app_config is not None else config.app
+    writer = str(runtime_app_config.get(WRITER_PROVIDER_KEY) or "").strip().lower()
+    main = str(runtime_app_config.get("llm_provider", DEFAULT_LLM_PROVIDER_ID)).lower()
+    if not writer or writer == main or get_llm_provider(writer) is None:
+        return ""
+    return writer
+
+
+def writer_config(app_config=None):
+    """The app config with the writing model in place of the main one.
+
+    Returns ``app_config`` unchanged (possibly None) when no writing model is
+    set, so callers keep calling ``_generate_response`` exactly as before.
+    """
+    writer = writer_provider(app_config)
+    if not writer:
+        return app_config
+    view = dict(app_config if app_config is not None else config.app)
+    view["llm_provider"] = writer
+    return view
+
+
+def _call_model(prompt: str, app_config=None) -> str:
+    if app_config is None:
+        return _generate_response(prompt=prompt)
+    return _generate_response(prompt=prompt, app_config=app_config)
+
+
+def generate_writing(prompt: str, app_config=None) -> str:
+    """Ask the writing model; if it fails, the main model writes instead.
+
+    A missing Claude login or an exhausted plan must not leave the user
+    without a script, so the failure is logged and the main model answers.
+    """
+    writer = writer_provider(app_config)
+    if not writer:
+        return _call_model(prompt, app_config)
+    response = _call_model(prompt, writer_config(app_config))
+    if isinstance(response, str) and response.startswith("Error: "):
+        logger.warning(f"writing model {writer} failed, using the main model: {response[:300]}")
+        return _call_model(prompt, app_config)
+    return response
+
+
 def _normalize_text_response(content, llm_provider: str) -> str:
     # 不同 LLM SDK 在异常或被拦截场景下，可能返回 None、空字符串，
     # 甚至返回非字符串对象。这里统一做兜底校验，避免后续直接调用
@@ -596,9 +723,7 @@ def _generate_response(
             # 而是以 headless 模式调用本机已登录的 claude CLI（`claude -p`），
             # 由 CLI 完成鉴权，脚本生成只消费它返回的文本。
             configured_cli = (extra_values.get("cli_path") or "").strip() or "claude"
-            cli_path = shutil.which(configured_cli)
-            if not cli_path and os.path.isfile(configured_cli):
-                cli_path = configured_cli
+            cli_path = find_claude_cli(configured_cli)
             if not cli_path:
                 raise ValueError(
                     f"{llm_provider}: claude CLI not found ('{configured_cli}'), "
@@ -910,6 +1035,7 @@ def build_script_prompt(
     video_script_prompt: str = "",
     custom_system_prompt: str = "",
     target_seconds: int = 0,
+    channel_context: str = "",
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -944,6 +1070,8 @@ def build_script_prompt(
 # Additional User Requirements:
 {video_script_prompt}
 """.rstrip()
+    if channel_context.strip():
+        prompt += "\n\n" + channel_context.strip()
 
     return prompt
 
@@ -956,6 +1084,7 @@ def generate_script(
     custom_system_prompt: str = "",
     app_config=None,
     target_seconds: int = 0,
+    channel_context: str = "",
 ) -> str:
     paragraph_number = _normalize_script_paragraph_number(paragraph_number)
     video_script_prompt = _limit_script_text(
@@ -971,6 +1100,7 @@ def generate_script(
         video_script_prompt=video_script_prompt,
         custom_system_prompt=custom_system_prompt,
         target_seconds=target_seconds,
+        channel_context=channel_context,
     )
     final_script = ""
     logger.info(
@@ -1016,10 +1146,8 @@ def generate_script(
 
     for i in range(_max_retries):
         try:
-            if app_config is None:
-                response = _generate_response(prompt=prompt)
-            else:
-                response = _generate_response(prompt=prompt, app_config=app_config)
+            # Scripts are long writing: the writing model if one is set.
+            response = generate_writing(prompt, app_config)
             if isinstance(response, str) and response.startswith("Error: "):
                 # _generate_response returns provider failures as text. Passing
                 # that text through would make the task treat it as narration.

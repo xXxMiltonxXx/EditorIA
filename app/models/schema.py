@@ -179,6 +179,8 @@ class VideoParams(BaseModel):
     paragraph_number: int = Field(default=1, ge=1, le=10)
     # Target narration length in seconds; 0 keeps the paragraph count only.
     video_duration_target: int = Field(default=0, ge=0, le=600)
+    # Channel whose bible, documents and past episodes guide the writer.
+    channel_id: str = Field(default="", max_length=64, pattern=r"^(|[a-z0-9][a-z0-9-]{0,63})$")
     video_script_prompt: str = Field(default="", max_length=2000)
     custom_system_prompt: str = Field(default="", max_length=8000)
 

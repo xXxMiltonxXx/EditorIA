@@ -11,6 +11,10 @@ Follows the public docs at https://docs.higgsfield.ai (checked 2026-11):
 - A character (Soul ID, "custom reference") is trained from photos with
   ``POST /v1/custom-references`` and used through ``custom_reference_id``.
 - ``POST /estimate/<endpoint>`` returns the price in USD before generating.
+- The API is pay-as-you-go: a balance topped up in the Console pays each
+  generation. It is not the web app's subscription, and which models an
+  account can use depends on the account, so the catalog below is asked to
+  Higgsfield (``Client.quote``) before a model is offered with a price.
 
 Every paid call sends an ``Idempotency-Key`` derived from its inputs, so a retry
 or a double click never pays twice for the same request.
@@ -30,6 +34,7 @@ import requests
 from loguru import logger
 
 from app.config import config
+from app.utils import secret_store
 
 BASE_URL = "https://api.higgsfield.ai"
 SOUL_ENDPOINT = "higgsfield-ai/soul/v2/standard"
@@ -38,6 +43,93 @@ VIDEO_ENDPOINTS = {
     "kling-std": "kling-video/v3.0/std/image-to-video",
     "kling-pro": "kling-video/v3.0/pro/image-to-video",
 }
+CONSOLE_URL = "https://console.higgsfield.ai"
+
+
+@dataclass(frozen=True)
+class ImageModel:
+    """An image model at one quality. ``reference`` = it keeps a trained character (Soul ID)."""
+
+    key: str
+    label: str
+    endpoint: str
+    resolution: str
+    reference: bool
+
+
+@dataclass(frozen=True)
+class VideoModel:
+    """An image-to-video model and the clip lengths it accepts (seconds)."""
+
+    key: str
+    label: str
+    endpoint: str
+    durations: tuple[int, ...]
+    extra: tuple[tuple[str, object], ...] = ()
+
+
+# Endpoints and parameters from the Higgsfield docs and their OpenAPI file.
+IMAGE_MODELS = {
+    model.key: model
+    for model in (
+        ImageModel("soul-v2:1080p", "Soul V2 · 1080p", "higgsfield-ai/soul/v2/standard", "1080p", True),
+        ImageModel("soul-v2:720p", "Soul V2 · 720p", "higgsfield-ai/soul/v2/standard", "720p", True),
+        ImageModel("soul:2K", "Soul · 2K", "higgsfield-ai/soul/standard", "2K", False),
+        ImageModel("soul:4K", "Soul · 4K", "higgsfield-ai/soul/standard", "4K", False),
+    )
+}
+DEFAULT_IMAGE_MODEL = "soul-v2:1080p"
+VIDEO_MODELS = {
+    model.key: model
+    for model in (
+        VideoModel("kling-3-std", "Kling 3.0 Standard", "kling-video/v3.0/std/image-to-video",
+                   tuple(range(3, 16)), (("sound", "off"),)),
+        VideoModel("kling-3-pro", "Kling 3.0 Pro", "kling-video/v3.0/pro/image-to-video",
+                   tuple(range(3, 16)), (("sound", "off"),)),
+        VideoModel("kling-2.5-std", "Kling 2.5 Turbo Standard",
+                   "kling-video/v2.5-turbo/standard/image-to-video", (5, 10)),
+        VideoModel("kling-2.5-pro", "Kling 2.5 Turbo Pro", "kling-video/v2.5-turbo/pro/image-to-video", (5, 10)),
+        VideoModel("hailuo-2.3", "Hailuo 2.3 Standard", "minimax/hailuo-2.3/standard/image-to-video", (6, 10)),
+    )
+}
+DEFAULT_VIDEO_MODEL = "kling-3-std"
+# A model that Higgsfield answers with one of these is not open to this account.
+_UNAVAILABLE = (404, 423)
+
+
+def image_model(key: str | None) -> ImageModel:
+    return IMAGE_MODELS.get(key or "", IMAGE_MODELS[DEFAULT_IMAGE_MODEL])
+
+
+def video_model(key: str | None) -> VideoModel:
+    return VIDEO_MODELS.get(key or "", VIDEO_MODELS[DEFAULT_VIDEO_MODEL])
+
+
+def image_request(model_key: str | None, prompt: str, reference_id: str | None, aspect_ratio: str,
+                  count: int = 1) -> dict:
+    """The request body of an image for the chosen model and quality."""
+    model = image_model(model_key)
+    aspect = aspect_ratio if aspect_ratio in ASPECT_RATIOS else "9:16"
+    if model.endpoint.endswith("soul/v2/standard"):
+        payload = Client.soul_image_payload(prompt, reference_id if model.reference else None, aspect,
+                                            model.resolution)
+        payload["batch_size"] = max(1, min(4, int(count)))
+        return payload
+    return {"prompt": prompt[:2000], "aspect_ratio": aspect, "resolution": model.resolution,
+            "num_images": max(1, min(4, int(count)))}
+
+
+def video_request(model_key: str | None, image_url: str, prompt: str, seconds: float) -> dict:
+    """The request body of a clip: the shortest length the model accepts that covers the scene."""
+    model = video_model(model_key)
+    wanted = max(1, int(-(-float(seconds) // 1)))
+    duration = next((value for value in model.durations if value >= wanted), model.durations[-1])
+    payload = {"image_url": image_url, "prompt": (prompt or "Subtle cinematic motion.")[:2500],
+               "duration": duration}
+    payload.update(dict(model.extra))
+    return payload
+
+
 TERMINAL_STATES = {"completed", "failed", "nsfw", "canceled", "cancelled"}
 ASPECT_RATIOS = {"9:16", "16:9", "4:3", "3:4", "1:1", "2:3", "3:2"}
 _UPLOAD_TYPES = {"image/jpeg", "image/jpg", "image/png", "image/webp", "image/gif"}
@@ -46,6 +138,10 @@ _TIMEOUT = 60
 
 class HiggsfieldError(RuntimeError):
     """A readable failure; never contains credentials or response bodies with them."""
+
+    def __init__(self, message: str, status: int = 0):
+        super().__init__(message)
+        self.status = status
 
 
 @dataclass(frozen=True)
@@ -57,11 +153,18 @@ class Credentials:
     def header(self) -> str:
         return f"Key {self.key_id}:{self.key_secret}"
 
+    def __repr__(self) -> str:  # never let a log or a traceback print the keys
+        return "Credentials(<hidden>)"
+
+
+def _saved(name: str) -> str:
+    return secret_store.reveal(str(config.app.get(name) or ""))
+
 
 def credentials() -> Credentials | None:
-    """Keys from config.toml ([app] higgsfield_key_id / higgsfield_key_secret) or env."""
-    key_id = str(config.app.get("higgsfield_key_id") or os.environ.get("HF_API_KEY_ID") or "").strip()
-    secret = str(config.app.get("higgsfield_key_secret") or os.environ.get("HF_API_KEY_SECRET") or "").strip()
+    """Keys saved from the app (encrypted in config.toml) or from the environment."""
+    key_id = (_saved("higgsfield_key_id") or os.environ.get("HF_API_KEY_ID") or "").strip()
+    secret = (_saved("higgsfield_key_secret") or os.environ.get("HF_API_KEY_SECRET") or "").strip()
     if not key_id or not secret:
         return None
     return Credentials(key_id, secret)
@@ -69,6 +172,72 @@ def credentials() -> Credentials | None:
 
 def is_configured() -> bool:
     return credentials() is not None
+
+
+def key_hint() -> str:
+    """The end of the key ID, to recognise the connected key without showing it."""
+    creds = credentials()
+    return secret_store.mask(creds.key_id) if creds else ""
+
+
+def keys_from_environment() -> bool:
+    return not _saved("higgsfield_key_id") and bool(os.environ.get("HF_API_KEY_ID"))
+
+
+def keys_encrypted() -> bool:
+    return all(
+        secret_store.is_protected(str(config.app.get(name) or ""))
+        for name in ("higgsfield_key_id", "higgsfield_key_secret")
+    )
+
+
+def protect_saved_credentials() -> bool:
+    """Encrypt keys that an older version saved as plain text. True if it did."""
+    changed = False
+    for name in ("higgsfield_key_id", "higgsfield_key_secret"):
+        value = str(config.app.get(name) or "").strip()
+        protected = secret_store.protect(value)
+        if value and protected != value:
+            config.app[name] = protected
+            changed = True
+    if changed:
+        config.save_config()
+    return changed
+
+
+def check_credentials(creds: Credentials, session: requests.Session | None = None) -> tuple[bool | None, str]:
+    """Ask Higgsfield whether the keys work, with a free price estimate.
+
+    Returns (True, "") when accepted, (False, reason) when rejected and
+    (None, reason) when it could not be checked (no network, service down).
+    """
+    try:
+        Client(creds, session)._request(
+            "POST", f"estimate/{SOUL_ENDPOINT}", Client.soul_image_payload("test", None, "9:16")
+        )
+        return True, ""
+    except HiggsfieldError as exc:
+        if exc.status in (401, 403):
+            return False, str(exc)
+        return None, str(exc)
+
+
+def save_credentials(key_id: str, key_secret: str) -> None:
+    """Save the keys encrypted. They are never sent back to the browser."""
+    key_id, key_secret = (key_id or "").strip(), (key_secret or "").strip()
+    if not key_id or not key_secret:
+        raise HiggsfieldError("Both the key ID and the secret are needed.")
+    if any(character.isspace() for character in key_id + key_secret):
+        raise HiggsfieldError("The keys cannot contain spaces: copy them again.")
+    config.app["higgsfield_key_id"] = secret_store.protect(key_id)
+    config.app["higgsfield_key_secret"] = secret_store.protect(key_secret)
+    config.save_config()
+
+
+def forget_credentials() -> None:
+    config.app["higgsfield_key_id"] = ""
+    config.app["higgsfield_key_secret"] = ""
+    config.save_config()
 
 
 def _idempotency_key(*parts: Any) -> str:
@@ -110,7 +279,7 @@ class Client:
                 return response.json() if response.content else {}
             except ValueError as exc:
                 raise HiggsfieldError("Higgsfield returned an unreadable response.") from exc
-        raise HiggsfieldError(_explain(response))
+        raise HiggsfieldError(_explain(response), response.status_code)
 
     # --- account --------------------------------------------------------------------
 
@@ -122,6 +291,20 @@ class Client:
         except (HiggsfieldError, TypeError, ValueError) as exc:
             logger.info(f"higgsfield estimate unavailable for {endpoint}: {exc}")
             return None
+
+    def quote(self, endpoint: str, payload: dict) -> tuple[float | None, bool]:
+        """(price in USD, available) of a model for this account.
+
+        The price is None when it could not be read. ``available`` is False
+        only when Higgsfield says the model is not open to the account.
+        """
+        try:
+            result = self._request("POST", f"estimate/{endpoint}", payload)
+            return float(result.get("usd")), True
+        except HiggsfieldError as exc:
+            return None, exc.status not in _UNAVAILABLE
+        except (TypeError, ValueError):
+            return None, True
 
     # --- files ----------------------------------------------------------------------
 

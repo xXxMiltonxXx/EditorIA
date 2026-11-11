@@ -433,9 +433,7 @@ div[class*="st-key-trends_panel_"] {
     margin: 0.2rem 0 0.4rem;
 }
 
-.st-key-story_characters,
-.st-key-story_board,
-.st-key-story_side {
+.st-key-story_board {
     border: 1px solid var(--mpt-line) !important;
     border-radius: 20px !important;
     background: linear-gradient(180deg, rgba(21, 21, 27, 0.82), rgba(13, 13, 17, 0.82)) !important;
@@ -460,6 +458,280 @@ div[class*="st-key-scene-"] {
     font-family: "Space Grotesk", monospace;
     font-size: 1.6rem;
     font-weight: 700;
+}
+
+/* --- Channels -------------------------------------------------------------- */
+
+/* Sidebar of the channel workspace: the channel on top, one section per line. */
+.st-key-channel_nav {
+    position: sticky;
+    top: 0.8rem;
+    padding: 0.9rem 0.8rem 1rem !important;
+    border: 1px solid var(--mpt-line) !important;
+    border-radius: 20px !important;
+    background: linear-gradient(180deg, rgba(21, 21, 27, 0.9), rgba(13, 13, 17, 0.9)) !important;
+}
+
+.st-key-channel_nav [data-baseweb="select"] > div {
+    font-weight: 700;
+}
+
+.mpt-nav-group {
+    margin: 0.7rem 0 0.1rem 0.5rem;
+    color: #6f6f7a;
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.st-key-channel_nav div[class*="st-key-nav-"] button {
+    justify-content: flex-start !important;
+    min-height: 2.25rem;
+    padding: 0.3rem 0.75rem !important;
+    border: 1px solid transparent !important;
+    border-radius: 12px !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    color: var(--mpt-muted) !important;
+    text-align: left;
+    transition: background 0.2s, color 0.2s;
+}
+
+.st-key-channel_nav div[class*="st-key-nav-"] button p {
+    font-size: 0.9rem !important;
+    font-weight: 600 !important;
+    white-space: pre;
+}
+
+.st-key-channel_nav div[class*="st-key-nav-"] button:hover {
+    background: rgba(255, 255, 255, 0.05) !important;
+    color: var(--mpt-text) !important;
+}
+
+.st-key-channel_nav div[class*="st-key-nav-"] button[data-testid="stBaseButton-primary"] {
+    border-color: rgba(200, 255, 46, 0.35) !important;
+    background: linear-gradient(100deg, rgba(200, 255, 46, 0.18), rgba(125, 255, 122, 0.08)) !important;
+    color: var(--mpt-lime) !important;
+}
+
+.mpt-nav-status {
+    display: grid;
+    gap: 0.3rem;
+    margin: 0.9rem 0.3rem 0;
+    padding-top: 0.8rem;
+    border-top: 1px solid var(--mpt-line);
+    font-size: 0.76rem;
+}
+
+.mpt-nav-status span {
+    color: #8a8a96;
+}
+
+.mpt-nav-status span::before {
+    content: "";
+    display: inline-block;
+    width: 0.45rem;
+    height: 0.45rem;
+    margin-right: 0.45rem;
+    border-radius: 50%;
+    background: #5d5d66;
+}
+
+.mpt-nav-status .is-on::before {
+    background: #c8ff2e;
+    box-shadow: 0 0 8px rgba(200, 255, 46, 0.7);
+}
+
+.mpt-nav-status .is-off::before {
+    background: #ff8a4c;
+}
+
+/* One section at a time in the main area. */
+.mpt-section-head {
+    margin: 0 0 1rem;
+    padding-bottom: 0.8rem;
+    border-bottom: 1px solid var(--mpt-line);
+}
+
+.mpt-section-head h3 {
+    margin: 0;
+    padding: 0;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 1.45rem;
+    font-weight: 700;
+}
+
+.mpt-section-head p {
+    margin: 0.2rem 0 0;
+    color: #9a9aa6;
+    font-size: 0.9rem;
+}
+
+.mpt-card-title {
+    margin-bottom: 0.45rem;
+    color: var(--mpt-text);
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 1rem;
+    font-weight: 700;
+}
+
+/* Numbered steps of the new-episode form. */
+.mpt-step {
+    display: flex;
+    align-items: baseline;
+    gap: 0.55rem;
+    margin: 1.1rem 0 0.35rem;
+}
+
+.mpt-step:first-child {
+    margin-top: 0;
+}
+
+.mpt-step span {
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 1.45rem;
+    height: 1.45rem;
+    border: 1px solid rgba(200, 255, 46, 0.45);
+    border-radius: 50%;
+    color: #c8ff2e;
+    font-family: "Space Grotesk", sans-serif;
+    font-size: 0.78rem;
+    font-weight: 700;
+}
+
+.mpt-step b {
+    color: var(--mpt-text);
+    font-size: 1rem;
+}
+
+.mpt-step small {
+    color: #8a8a96;
+    font-size: 0.82rem;
+}
+
+/* What the episode will be and what it costs, next to the form. */
+.st-key-episode_summary {
+    position: sticky;
+    top: 0.8rem;
+    border-color: rgba(200, 255, 46, 0.22) !important;
+    border-radius: 16px !important;
+    background: rgba(200, 255, 46, 0.03) !important;
+}
+
+.mpt-summary {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 0.9rem;
+}
+
+.mpt-summary div {
+    display: flex;
+    justify-content: space-between;
+    gap: 1rem;
+    font-size: 0.86rem;
+}
+
+.mpt-summary span {
+    flex: none;
+    color: #8a8a96;
+}
+
+.mpt-summary b {
+    color: var(--mpt-text);
+    font-weight: 600;
+    text-align: right;
+}
+
+.mpt-summary .is-total {
+    margin-top: 0.2rem;
+    padding-top: 0.6rem;
+    border-top: 1px solid var(--mpt-line);
+    font-size: 1rem;
+}
+
+.mpt-summary .is-total b {
+    color: #c8ff2e;
+    font-family: "Space Grotesk", sans-serif;
+}
+
+/* Character sheet: one slot per side. */
+.mpt-side-empty {
+    display: grid;
+    place-items: center;
+    aspect-ratio: 3 / 4;
+    border: 1px dashed var(--mpt-line-strong);
+    border-radius: 10px;
+    color: #5d5d66;
+    font-size: 1.3rem;
+}
+
+.mpt-side-label {
+    margin-bottom: -0.4rem;
+    color: #b4b4be;
+    font-size: 0.74rem;
+    font-weight: 600;
+    text-align: center;
+    line-height: 1.2;
+}
+
+.mpt-empty-note {
+    padding: 1.4rem 1rem;
+    border: 1px dashed var(--mpt-line-strong);
+    border-radius: 12px;
+    color: #9a9aa6;
+    text-align: center;
+    font-size: 0.9rem;
+}
+
+.mpt-doc {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--mpt-line);
+    border-radius: 10px;
+    background: rgba(255, 255, 255, 0.02);
+    font-size: 0.88rem;
+}
+
+.mpt-doc b {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--mpt-text, #ededf0);
+}
+
+.mpt-doc span {
+    flex: none;
+    color: #8a8a96;
+    font-size: 0.78rem;
+}
+
+.mpt-episode {
+    padding: 0.6rem 0.8rem;
+    border-left: 2px solid #c8ff2e;
+    border-radius: 0 10px 10px 0;
+    background: rgba(200, 255, 46, 0.04);
+}
+
+.mpt-episode b {
+    color: var(--mpt-text, #ededf0);
+    font-size: 0.9rem;
+}
+
+.mpt-episode small {
+    color: #8a8a96;
+}
+
+.mpt-episode p {
+    margin: 0.25rem 0 0;
+    color: #b4b4be;
+    font-size: 0.84rem;
+    line-height: 1.45;
 }
 
 /* --- Edit mode ------------------------------------------------------------ */
@@ -1135,4 +1407,55 @@ div[role="dialog"] {
         animation-iteration-count: 1 !important;
         transition-duration: 0.001ms !important;
     }
+}
+
+/* --- Channel workspace sidebar buttons --------------------------------------
+   After the global button rules: nav items are quiet rows, not pill buttons. */
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button {
+    justify-content: flex-start !important;
+    border: 1px solid transparent !important;
+    background: transparent !important;
+    box-shadow: none !important;
+    transform: none !important;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button > div {
+    width: 100%;
+    justify-content: flex-start !important;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button p {
+    width: 100%;
+    color: #a9a9b4 !important;
+    font-weight: 600 !important;
+    text-align: left;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button:not(:disabled):hover {
+    border-color: transparent !important;
+    background: rgba(255, 255, 255, 0.06) !important;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button:hover p {
+    color: #ededf0 !important;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button[kind="primary"] {
+    border-color: rgba(200, 255, 46, 0.4) !important;
+    background: linear-gradient(100deg, rgba(200, 255, 46, 0.2), rgba(125, 255, 122, 0.08)) !important;
+    filter: none !important;
+}
+
+div[data-testid="stMainBlockContainer"] .st-key-channel_nav div[class*="st-key-nav-"] button[kind="primary"] p {
+    color: #c8ff2e !important;
+    font-weight: 700 !important;
+}
+
+.st-key-channel_nav {
+    gap: 0.5rem !important;
+}
+
+.st-key-channel_nav .mpt-nav-group {
+    margin: 0.5rem 0 0.35rem 0.5rem;
 }

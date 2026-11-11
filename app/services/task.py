@@ -18,6 +18,7 @@ from app.models import const
 from app.models.schema import VideoConcatMode, VideoParams
 from app.services import bgm as bgm_service
 from app.services import (
+    channels,
     codex_image,
     codex_oauth,
     elevenlabs_music,
@@ -372,6 +373,7 @@ def generate_script(task_id, params):
             video_script_prompt=params.video_script_prompt,
             custom_system_prompt=params.custom_system_prompt,
             target_seconds=params.video_duration_target,
+            channel_context=channels.context(params.channel_id, params.video_subject),
         )
     else:
         logger.debug(f"video script: \n{video_script}")
@@ -1998,6 +2000,11 @@ def _run_pipeline(
     sm.state.update_task(
         task_id, state=const.TASK_STATE_COMPLETE, progress=100, **kwargs
     )
+    if params.channel_id:
+        # The channel remembers this episode so the next one continues from it.
+        channels.remember_video(
+            params.channel_id, task_id, params.hook_title or params.video_subject, video_script
+        )
 
     if should_cross_post:
         scheduling_error = _schedule_cross_post(

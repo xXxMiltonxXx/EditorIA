@@ -102,6 +102,20 @@ def storage_dir(sub_dir: str = "", create: bool = False):
     return d
 
 
+def library_dir(name: str) -> str:
+    """Where the user's channels, characters and stories live.
+
+    MPT_LIBRARY_DIR moves them elsewhere: the test suite uses it so a test
+    never reads or changes the user's own library.
+    """
+    base = os.environ.get("MPT_LIBRARY_DIR", "").strip()
+    if not base:
+        return storage_dir(name, create=True)
+    path = os.path.join(base, name)
+    os.makedirs(path, exist_ok=True)
+    return path
+
+
 def resource_dir(sub_dir: str = ""):
     return str(paths.resource_directory(sub_dir))
 

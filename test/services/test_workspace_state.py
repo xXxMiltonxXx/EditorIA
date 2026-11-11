@@ -5,10 +5,11 @@ from unittest.mock import patch
 from streamlit.testing.v1 import AppTest
 
 from app.config import config
+from app.services import channels
 from app.services import material as _material  # noqa: F401  (loads moviepy first)
 
 WEBUI_MAIN = Path(__file__).parent.parent.parent / "webui" / "Main.py"
-STORIES = "📖 Stories & characters"
+STORIES = "📺 Channels: stories & characters"
 
 
 def _app(query: dict | None = None) -> AppTest:
@@ -20,6 +21,7 @@ def _app(query: dict | None = None) -> AppTest:
 
 
 def test_reload_returns_to_stories_with_the_premise():
+    channels.create("Pituzo")  # stories are written inside a channel
     with patch.object(config, "try_save_config", return_value=True):
         first = _app()
         first.run()

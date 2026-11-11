@@ -49,6 +49,7 @@ from app.services import bgm as bgm_service
 from app.services import material_upload as material_upload_service
 from app.services import (
     cache_manager,
+    channels,
     llm,
     loomloom,
     material,
@@ -812,6 +813,7 @@ def _initialize_session_state():
 from webui import workspace_state  # noqa: E402
 
 workspace_state.restore()
+workspace_state.keep_alive()
 _initialize_session_state()
 
 
@@ -2013,7 +2015,7 @@ _MOTION_COMPONENT = st.components.v2.component(
             };
             const LAYOUTS = {
                 studio: [[1, 1.08, 1.22], false],
-                stories: [[1, 1.6, 0.9], false],
+                stories: [[0.24, 1], false],
                 editor: [[1, 1.05, 1.25], true],
             };
             const currentView = () => Object.keys(VIEW_ANCHORS).find((view) => document.querySelector(VIEW_ANCHORS[view]));
@@ -5876,6 +5878,7 @@ def _render_local_script_generation(params):
                 custom_system_prompt=params.custom_system_prompt,
                 app_config=app_config_snapshot,
                 target_seconds=params.video_duration_target,
+                channel_context=channels.context(params.channel_id, params.video_subject),
             )
             if not script:
                 # No keyword request for a script that was not generated.
@@ -6253,6 +6256,10 @@ def _render_script_settings(panel, params):
             from webui import trends_view
 
             trends_view.render_trends_picker(tr, "video_subject", "video")
+            # The channel's bible, documents and past episodes guide the writer.
+            from webui import channels_view
+
+            params.channel_id = channels_view.channel_picker(tr, "studio_channel_pick")
 
             video_languages = [
                 (tr("Auto Detect"), ""),
@@ -9943,7 +9950,8 @@ def _render_application():
     _render_top_bar()
     _mount_motion()
 
-    # Two workspaces: stock-footage videos, and stories with recurring characters.
+    # Two workspaces: stock-footage videos, and the channels. A channel is one
+    # set: its characters, its knowledge and its stories live together.
     modes = [tr("Mode Clips"), tr("Mode Stories")]
     # "app_mode" outlives the widget: Streamlit drops the state of widgets that
     # are not drawn (the editor hides this control), and "Back" must return here.

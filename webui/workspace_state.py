@@ -7,7 +7,8 @@ come back lives in its URL:
   premise, cast, length, style) are saved to ``storage/workspaces/<id>.json``
   as they change. A reload keeps the id and restores them; a fresh visit to the
   app gets a new id and starts clean, and two tabs never overwrite each other.
-- ``mode``, ``story`` and ``edit``: the view (studio or stories), the open story
+- ``mode``, ``section``, ``story`` and ``edit``: the view (studio or the channel
+  workspace), the workspace section shown, the open story
   and the video open in the editor.
 
 Restore runs once per session, before any widget exists; persist runs at the
@@ -34,6 +35,7 @@ DRAFT_KEYS = (
     "story_cast",
     "story_seconds",
     "story_style",
+    "active_channel",
 )
 KEEP_DAYS = 30
 _ID = re.compile(r"^[a-f0-9]{12}$")
@@ -41,6 +43,12 @@ _RESTORED = "_workspace_restored"
 _SAVED = "_workspace_saved"
 _WORKSPACE = "_workspace_id"
 RESTORE_MODE = "_workspace_restore_mode"
+# Views kept in the URL; the studio is the default and keeps a clean URL.
+VIEW_MODES = ("stories",)
+# Channels had their own view for a while; old links open the channel workspace.
+LEGACY_MODES = ("channels",)
+SECTION = "workspace_section"
+_SECTION = re.compile(r"^[a-z]{3,20}$")
 
 
 def _folder() -> str:
@@ -124,8 +132,11 @@ def restore() -> None:
             st.session_state[key] = drafts[key]
     st.session_state[_SAVED] = drafts
 
-    if params.get("mode") == "stories":
+    if params.get("mode") in VIEW_MODES + LEGACY_MODES:
         st.session_state[RESTORE_MODE] = "stories"
+    section = params.get("section") or ""
+    if _SECTION.fullmatch(section):
+        st.session_state.setdefault(SECTION, section)  # the view checks it is a real section
     story_id = params.get("story")
     if story_id and _valid_story(story_id):
         st.session_state.setdefault("story_id", story_id)
@@ -134,13 +145,33 @@ def restore() -> None:
         st.session_state.setdefault("editor_task_id", edit)
 
 
+# Typed values that must survive while their widget is not on screen.
+KEEP_KEYS = DRAFT_KEYS + ("story_animated", "episode_title", "episode_summary")
+KEEP_PREFIXES = ("bible-", "channel-preview-")
+
+
+def keep_alive() -> None:
+    """Keep what the user typed while another view or section is open.
+
+    Streamlit forgets a widget's value when the widget is not drawn in a run:
+    switching from the new-episode form to the bible would empty the idea
+    typed there. A value assigned again is ordinary session state and stays.
+    """
+    for key in list(st.session_state.keys()):
+        if isinstance(key, str) and (key in KEEP_KEYS or key.startswith(KEEP_PREFIXES)):
+            st.session_state[key] = st.session_state[key]
+
+
 def persist(mode: str) -> None:
     """Mirror the view in the URL and save this tab's drafts if they changed."""
     workspace_id = st.session_state.get(_WORKSPACE) or uuid.uuid4().hex[:12]
     st.session_state[_WORKSPACE] = workspace_id
     navigation = {
         "ws": workspace_id,
-        "mode": "stories" if mode == "stories" else None,
+        "mode": mode if mode in VIEW_MODES else None,
+        # The first section is the default and keeps the URL short.
+        "section": (st.session_state.get(SECTION) if mode in VIEW_MODES
+                    and st.session_state.get(SECTION) not in (None, "", "episode") else None),
         "story": st.session_state.get("story_id") or None,
         "edit": st.session_state.get("editor_task_id") or None,
     }

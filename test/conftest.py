@@ -30,6 +30,9 @@ os.environ["MPT_CONFIG_FILE"] = _SANDBOX_CONFIG_FILE
 # WebUI tests save drafts on every page run; keep them out of the user's workspaces.
 os.environ["MPT_WORKSPACE_DIR"] = os.path.join(_SANDBOX_DIR, "workspaces")
 
+# Channels, characters and stories made by tests stay out of the user's library.
+os.environ["MPT_LIBRARY_DIR"] = os.path.join(_SANDBOX_DIR, "library")
+
 from app.config import config as _config  # noqa: E402  (needs the variable above)
 
 assert _config.config_file == _SANDBOX_CONFIG_FILE, _config.config_file
@@ -48,6 +51,7 @@ def _sandboxed_config_file():
 
 @pytest.fixture(autouse=True)
 def _fresh_workspace():
-    """Every test starts without drafts or a remembered view from another test."""
+    """Every test starts without drafts, a remembered view or a library from another test."""
     shutil.rmtree(os.environ["MPT_WORKSPACE_DIR"], ignore_errors=True)
+    shutil.rmtree(os.environ["MPT_LIBRARY_DIR"], ignore_errors=True)
     yield

@@ -7,6 +7,11 @@ its reference photos. Training on Higgsfield turns the photos into a Soul ID
 Invented characters without photos can be designed first: Higgsfield draws a
 few options from the description, the user keeps the good ones, and those
 become the training photos.
+
+A character belongs to a channel (``channel_id``) and can be a drawn character
+or a real person (``kind``). Photos can be tagged with the side they show
+(front, left and right profile, back, full body): a set that covers every
+side trains a much more consistent Soul ID than several similar pictures.
 """
 
 from __future__ import annotations
@@ -29,6 +34,9 @@ STATUS_READY = "ready"
 STATUS_FAILED = "failed"
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".webp")
+# The sides of a character sheet, in the order they are shown.
+VIEWS = ("front", "left", "right", "back", "body")
+KINDS = ("character", "person")
 
 
 class CharacterError(ValueError):
@@ -36,7 +44,7 @@ class CharacterError(ValueError):
 
 
 def _root() -> str:
-    return utils.storage_dir("characters", create=True)
+    return utils.library_dir("characters")
 
 
 def _ensure(path: str) -> str:
@@ -70,10 +78,17 @@ def get(character_id: str) -> dict:
     if not os.path.isfile(path):
         raise CharacterError("character not found")
     with open(path, encoding="utf-8") as handle:
-        return json.load(handle)
+        character = json.load(handle)
+    # Characters saved by older versions have no channel, kind or sides.
+    character.setdefault("channel_id", "")
+    character.setdefault("kind", "character")
+    if not isinstance(character.get("views"), dict):
+        character["views"] = {}
+    return character
 
 
-def list_characters() -> list[dict]:
+def list_characters(channel_id: str | None = None) -> list[dict]:
+    """Every character, or only the ones of a channel ("" = without channel)."""
     root = _root()
     characters = []
     for name in sorted(os.listdir(root)):
@@ -82,6 +97,8 @@ def list_characters() -> list[dict]:
                 characters.append(get(name))
             except (OSError, ValueError, CharacterError) as exc:
                 logger.warning(f"skipping unreadable character {name}: {exc}")
+    if channel_id is not None:
+        characters = [item for item in characters if item.get("channel_id", "") == channel_id]
     return sorted(characters, key=lambda item: item.get("created_at", 0))
 
 
@@ -94,7 +111,18 @@ def photo_paths(character: dict) -> list[str]:
     ]
 
 
-def create(name: str, description: str, style: str = "") -> dict:
+def view_paths(character: dict) -> dict[str, str]:
+    """The photo of each side that has one."""
+    folder = os.path.join(_folder(character["id"]), "photos")
+    return {
+        view: os.path.join(folder, name)
+        for view, name in (character.get("views") or {}).items()
+        if view in VIEWS and name in character.get("photos", []) and os.path.isfile(os.path.join(folder, name))
+    }
+
+
+def create(name: str, description: str, style: str = "", channel_id: str = "",
+           kind: str = "character") -> dict:
     name = (name or "").strip()
     if not name:
         raise CharacterError("the character needs a name")
@@ -103,7 +131,10 @@ def create(name: str, description: str, style: str = "") -> dict:
         "name": name[:100],
         "description": (description or "").strip()[:1500],
         "style": (style or "").strip()[:300],
+        "kind": kind if kind in KINDS else "character",
+        "channel_id": channel_id or "",
         "photos": [],
+        "views": {},
         "reference_id": "",
         "status": STATUS_DRAFT,
         "error": "",
@@ -117,29 +148,51 @@ def update(character_id: str, **fields) -> dict:
     for key in ("name", "description", "style"):
         if key in fields and fields[key] is not None:
             character[key] = str(fields[key]).strip()
+    if fields.get("kind") in KINDS:
+        character["kind"] = fields["kind"]
+    if "channel_id" in fields and fields["channel_id"] is not None:
+        character["channel_id"] = str(fields["channel_id"])
     return _save(character)
 
 
-def add_photo(character_id: str, filename: str, data: bytes) -> dict:
+def add_photo(character_id: str, filename: str, data: bytes, view: str = "") -> dict:
+    """Add a reference photo. With ``view`` it becomes that side's photo.
+
+    A side holds one photo: adding another one for the same side replaces it.
+    """
     extension = os.path.splitext(filename or "")[1].lower()
     if extension not in _PHOTO_TYPES:
         raise CharacterError("photos must be JPG, PNG or WEBP")
+    if view and view not in VIEWS:
+        raise CharacterError("unknown side")
+    if not data:
+        raise CharacterError("the photo is empty")
     character = get(character_id)
     folder = _ensure(os.path.join(_folder(character_id), "photos"))
     name = f"{uuid.uuid4().hex[:10]}{'.jpg' if extension == '.jpeg' else extension}"
     with open(os.path.join(folder, name), "wb") as handle:
         handle.write(data)
+    if view:
+        previous = character["views"].get(view)
+        if previous in character["photos"]:
+            character["photos"].remove(previous)
+            _remove_file(os.path.join(folder, previous))
+        character["views"][view] = name
     character["photos"].append(name)
     return _save(character)
+
+
+def _remove_file(path: str) -> None:
+    if os.path.isfile(path):
+        os.remove(path)
 
 
 def remove_photo(character_id: str, photo: str) -> dict:
     character = get(character_id)
     if photo in character["photos"]:
         character["photos"].remove(photo)
-        path = os.path.join(_folder(character_id), "photos", photo)
-        if os.path.isfile(path):
-            os.remove(path)
+        _remove_file(os.path.join(_folder(character_id), "photos", photo))
+    character["views"] = {view: name for view, name in character["views"].items() if name != photo}
     return _save(character)
 
 
@@ -159,10 +212,12 @@ def prompt_for(character: dict) -> str:
 
 def design_payload(character: dict, aspect_ratio: str = "3:4") -> dict:
     """Request for 4 design options drawn from the description (no reference yet)."""
-    prompt = (
-        f"Character design reference, full body and clear face, neutral background. "
-        f"{prompt_for(character)}. {character.get('style', '')}"
-    ).strip()
+    framing = (
+        "Photorealistic portrait of a real person, full body and clear face, neutral background."
+        if character.get("kind") == "person"
+        else "Character design reference, full body and clear face, neutral background."
+    )
+    prompt = f"{framing} {prompt_for(character)}. {character.get('style', '')}".strip()
     payload = higgsfield.Client.soul_image_payload(prompt, None, aspect_ratio)
     payload["batch_size"] = 4
     return payload
@@ -190,10 +245,17 @@ def keep_design(character_id: str, design_path: str) -> dict:
         return add_photo(character_id, os.path.basename(design_path), handle.read())
 
 
+def training_order(character: dict) -> list[str]:
+    """Photos for training: the tagged sides first, then the rest."""
+    sides = view_paths(character)
+    ordered = [sides[view] for view in VIEWS if view in sides]
+    return ordered + [path for path in photo_paths(character) if path not in ordered]
+
+
 def train(character_id: str, client: higgsfield.Client | None = None) -> dict:
     """Upload the photos and start Soul ID training on Higgsfield."""
     character = get(character_id)
-    photos = photo_paths(character)
+    photos = training_order(character)
     if not photos:
         raise CharacterError("add at least one photo before training")
     client = client or higgsfield.Client()

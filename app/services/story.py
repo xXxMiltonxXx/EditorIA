@@ -11,6 +11,9 @@ Flow (each step is explicit, nothing paid runs without a click):
    exactly while its narration plays, then the normal final render. The
    result is a regular task with a timeline, so it opens in the editor.
 
+``produce`` runs the four steps in one go (the one-click episode) and
+``complete`` finishes a story that is already written.
+
 Stories live in ``storage/stories/<id>/story.json`` with their scene media.
 """
 
@@ -47,7 +50,7 @@ class StoryError(ValueError):
 def _folder(story_id: str) -> str:
     if not isinstance(story_id, str) or not _ID.fullmatch(story_id):
         raise StoryError("invalid story id")
-    return os.path.join(utils.storage_dir("stories", create=True), story_id)
+    return os.path.join(utils.library_dir("stories"), story_id)
 
 
 def get(story_id: str) -> dict:
@@ -70,7 +73,7 @@ def save(story: dict) -> dict:
 
 
 def list_stories() -> list[dict]:
-    root = utils.storage_dir("stories", create=True)
+    root = utils.library_dir("stories")
     stories = []
     for name in os.listdir(root):
         if _ID.fullmatch(name) and os.path.isfile(os.path.join(root, name, "story.json")):
@@ -88,7 +91,8 @@ def scene_count_for(seconds: int) -> int:
 # --- writing ----------------------------------------------------------------------------
 
 
-def build_prompt(premise: str, cast: list[dict], seconds: int, language: str, style: str) -> str:
+def build_prompt(premise: str, cast: list[dict], seconds: int, language: str, style: str,
+                 knowledge: str = "") -> str:
     scenes = scene_count_for(seconds)
     words = llm.words_for_seconds(seconds)
     cast_lines = "\n".join(
@@ -107,8 +111,10 @@ Write one complete short story told by a narrator, split into exactly {scenes} s
 4. "visual" MUST be written in ENGLISH, even when the narration is in another language. It is an image prompt for ONE frame: shot type, action and facial expression, setting, lighting. Use character names exactly as given.
 5. "characters" lists the cast names visible in that scene; the main one first. Use [] for scenes without them.
 6. Any other recurring person or animal (a sister, a dog...) goes in "extras" ONCE with a fixed English look (age, hair, clothes, colors). Mention them by that name in the visuals; never redescribe them differently.
-7. Visual style for every scene: {style or "cinematic, consistent"}.
-8. Return only JSON, no markdown.
+7. Every place goes in "locations" ONCE with a fixed English look (walls, colors, furniture, light, time of day). Each scene's "location" is one of those names. If the channel lists recurring places, reuse them by their exact name.
+8. Continuity: each scene continues the previous one. Same clothes, props, weather and time of day unless the story changes them, and say so when it does. Vary the shot (wide, medium, close-up) but never the look.
+9. Visual style for every scene: {style or "cinematic, consistent"}.
+10. Return only JSON, no markdown.
 
 ## Cast
 {cast_lines}
@@ -117,8 +123,8 @@ Write one complete short story told by a narrator, split into exactly {scenes} s
 {premise}
 
 ## Output format
-{{"title": "...", "hook_title": "max 6 words", "extras": [{{"name": "Lola", "description": "10-year-old girl, long black braids, red dress"}}], "scenes": [{{"narration": "...", "visual": "Close-up of Name ... (in English)", "characters": ["Name"]}}]}}
-""".strip()
+{{"title": "...", "hook_title": "max 6 words", "summary": "two sentences: who appears, what happens, how it ends", "extras": [{{"name": "Lola", "description": "10-year-old girl, long black braids, red dress"}}], "locations": [{{"name": "Kitchen", "description": "small yellow kitchen, wooden table, morning light"}}], "scenes": [{{"narration": "...", "visual": "Close-up of Name ... (in English)", "location": "Kitchen", "characters": ["Name"]}}]}}
+""".strip() + (f"\n\n{knowledge.strip()}" if knowledge.strip() else "")
 
 
 def _parse(response: str) -> dict:
@@ -133,19 +139,25 @@ def _parse(response: str) -> dict:
 
 
 def write(premise: str, character_ids: list[str], seconds: int = 45, language: str = "",
-          style: str = "", aspect: str = "9:16", app_config=None) -> dict:
-    """Write a new story with the LLM and save it as a draft storyboard."""
+          style: str = "", aspect: str = "9:16", app_config=None, channel_id: str = "",
+          image_model: str = "", video_model: str = "") -> dict:
+    """Write a new story with the LLM and save it as a draft storyboard.
+
+    With a channel, its bible, related documents and past episodes go into
+    the prompt, and the new story is remembered as the channel's next episode.
+    """
+    from app.services import channels
+
     premise = (premise or "").strip()
     if not premise:
         raise StoryError("write what the story is about first")
     cast = [character_library.get(cid) for cid in character_ids]
-    prompt = build_prompt(premise, cast, seconds, language, style)
+    prompt = build_prompt(premise, cast, seconds, language, style, channels.context(channel_id, premise))
     data = None
     last_error = ""
     for _ in range(3):
-        response = llm._generate_response(prompt) if app_config is None else llm._generate_response(
-            prompt, app_config=app_config
-        )
+        # Stories are long writing: the writing model if one is set.
+        response = llm.generate_writing(prompt, app_config)
         if response.startswith("Error: "):
             raise StoryError(response)
         try:
@@ -167,6 +179,7 @@ def write(premise: str, character_ids: list[str], seconds: int = 45, language: s
                 "id": uuid.uuid4().hex[:8],
                 "narration": str(raw["narration"]).strip(),
                 "visual": str(raw.get("visual") or "").strip(),
+                "location": str(raw.get("location") or "").strip()[:80],
                 "characters": [by_name[n.lower()] for n in names if isinstance(n, str) and n.lower() in by_name],
                 "image": "",
                 "video": "",
@@ -185,17 +198,37 @@ def write(premise: str, character_ids: list[str], seconds: int = 45, language: s
             for item in (data.get("extras") if isinstance(data.get("extras"), list) else [])
             if isinstance(item, dict) and str(item.get("name") or "").strip()
         ],
+        # Places with one fixed look, reused in every scene set there.
+        "locations": [
+            {"name": str(item.get("name") or "").strip(), "description": str(item.get("description") or "").strip()}
+            for item in (data.get("locations") if isinstance(data.get("locations"), list) else [])
+            if isinstance(item, dict) and str(item.get("name") or "").strip()
+        ],
         "premise": premise,
+        "summary": str(data.get("summary") or "").strip()[:800],
+        "channel_id": channel_id or "",
         "characters": list(character_ids),
         "seconds": int(seconds),
         "language": language,
         "style": style,
         "aspect": aspect,
+        # The Higgsfield models chosen for this episode ("" = the defaults).
+        "image_model": image_model if image_model in higgsfield.IMAGE_MODELS else "",
+        "video_model": video_model if video_model in higgsfield.VIDEO_MODELS else "",
         "scenes": scenes,
         "task_id": "",
         "created_at": time.time(),
     }
-    return save(story)
+    save(story)
+    if channel_id:
+        # The channel remembers the episode so the next one continues from it.
+        summary = story["summary"] or " ".join(scene["narration"] for scene in scenes)[:300]
+        try:
+            channels.add_episode(channel_id, story["title"], summary, "story", story["id"],
+                                 [item["name"] for item in cast])
+        except channels.ChannelError as exc:
+            logger.warning(f"could not remember the story in channel {channel_id}: {exc}")
+    return story
 
 
 # --- scene media --------------------------------------------------------------------------
@@ -224,14 +257,37 @@ def scene_prompt(story: dict, scene: dict) -> str:
         if extra.get("name") and extra["name"].lower() in visual.lower():
             cast.append(f"{extra['name']}: {extra.get('description', '')}")
     parts = [story.get("style") or "", visual]
+    setting = scene_setting(story, scene)
+    if setting:
+        parts.append(f"Setting: {setting}")
     if cast:
         parts.append("Characters: " + "; ".join(cast))
     return ". ".join(part.strip(". ") for part in parts if part).strip()
 
 
+def scene_setting(story: dict, scene: dict) -> str:
+    """The fixed look of the place a scene happens in ("" when it has none).
+
+    The story's own locations come first, then the channel's recurring
+    places: the same kitchen is described with the same words in every scene
+    and every episode, which is what keeps the backgrounds consistent.
+    """
+    from app.services import channels
+
+    known = list(story.get("locations") or []) + channels.places(story.get("channel_id") or "")
+    wanted = (scene.get("location") or "").strip().lower()
+    visual = (scene.get("visual") or "").lower()
+    for place in known:
+        name = (place.get("name") or "").strip()
+        if name and (name.lower() == wanted or (not wanted and name.lower() in visual)):
+            return f"{name}, {place.get('description', '')}".strip(", ")
+    return ""
+
+
 def image_payload(story: dict, scene: dict, variation: int = 0) -> dict:
-    payload = higgsfield.Client.soul_image_payload(
-        scene_prompt(story, scene), _main_reference(story, scene) or None, story.get("aspect") or "9:16"
+    payload = higgsfield.image_request(
+        story.get("image_model"), scene_prompt(story, scene), _main_reference(story, scene) or None,
+        story.get("aspect") or "9:16",
     )
     if variation:
         # A new seed is a new request: "regenerate" must not hit the idempotent cache.
@@ -246,8 +302,8 @@ def scene_seconds(story: dict, scene: dict) -> float:
 
 def video_payload(story: dict, scene: dict, image_url: str) -> dict:
     motion = f"{scene.get('visual') or ''} Natural, subtle motion; keep the characters' faces unchanged."
-    return higgsfield.Client.image_to_video_payload(
-        image_url, motion, math.ceil(scene_seconds(story, scene) + 0.5)
+    return higgsfield.video_request(
+        story.get("video_model"), image_url, motion, math.ceil(scene_seconds(story, scene) + 0.5)
     )
 
 
@@ -256,11 +312,12 @@ def estimate(story: dict, client: higgsfield.Client, animate: bool = False) -> d
     scenes = story["scenes"]
     pending_images = [s for s in scenes if not s.get("image")]
     pending_videos = [s for s in scenes if animate and not s.get("video")]
-    image_price = client.estimate(higgsfield.SOUL_ENDPOINT, image_payload(story, scenes[0])) if pending_images else 0.0
+    image_endpoint = higgsfield.image_model(story.get("image_model")).endpoint
+    image_price = client.estimate(image_endpoint, image_payload(story, scenes[0])) if pending_images else 0.0
     video_price = None
     if pending_videos:
         sample = video_payload(story, pending_videos[0], "https://example.com/frame.png")
-        video_price = client.estimate(higgsfield.VIDEO_ENDPOINTS["kling-std"], sample)
+        video_price = client.estimate(higgsfield.video_model(story.get("video_model")).endpoint, sample)
     total = None
     if image_price is not None and (video_price is not None or not pending_videos):
         total = round(image_price * len(pending_images) + (video_price or 0) * len(pending_videos), 3)
@@ -271,6 +328,28 @@ def estimate(story: dict, client: higgsfield.Client, animate: bool = False) -> d
         "video_price": video_price,
         "total": total,
     }
+
+
+def estimate_new(seconds: int, client: higgsfield.Client, aspect: str = "9:16",
+                 animated: bool = False, image_model: str = "", video_model: str = "") -> float | None:
+    """USD for a whole new episode of this length, before it is written."""
+    scenes = scene_count_for(seconds)
+    image = client.estimate(
+        higgsfield.image_model(image_model).endpoint, higgsfield.image_request(image_model, "scene", None, aspect)
+    )
+    if image is None:
+        return None
+    total = image * scenes
+    if animated:
+        clip = client.estimate(
+            higgsfield.video_model(video_model).endpoint,
+            higgsfield.video_request(video_model, "https://example.com/frame.png", "motion",
+                                     math.ceil(SECONDS_PER_SCENE + 0.5)),
+        )
+        if clip is None:
+            return None
+        total += clip * scenes
+    return round(total, 3)
 
 
 def _scene(story: dict, scene_id: str) -> dict:
@@ -286,7 +365,8 @@ def generate_image(story_id: str, scene_id: str, client: higgsfield.Client | Non
     scene = _scene(story, scene_id)
     client = client or higgsfield.Client()
     variation = random.randint(1, 1_000_000) if regenerate else 0
-    result = client.wait(client.submit(higgsfield.SOUL_ENDPOINT, image_payload(story, scene, variation)))
+    endpoint = higgsfield.image_model(story.get("image_model")).endpoint
+    result = client.wait(client.submit(endpoint, image_payload(story, scene, variation)))
     target = os.path.join(_folder(story_id), "scenes", f"{scene_id}-{int(time.time())}.png")
     scene["image"] = higgsfield.download(higgsfield.first_image_url(result), target)
     scene["video"] = ""  # the old animation belongs to the old image
@@ -301,7 +381,8 @@ def animate(story_id: str, scene_id: str, client: higgsfield.Client | None = Non
         raise StoryError("draw the scene before animating it")
     client = client or higgsfield.Client()
     image_url = client.upload(scene["image"])
-    request = client.submit(higgsfield.VIDEO_ENDPOINTS["kling-std"], video_payload(story, scene, image_url))
+    endpoint = higgsfield.video_model(story.get("video_model")).endpoint
+    request = client.submit(endpoint, video_payload(story, scene, image_url))
     result = client.wait(request, timeout=1800)
     target = os.path.join(_folder(story_id), "scenes", f"{scene_id}-{int(time.time())}.mp4")
     scene["video"] = higgsfield.download(higgsfield.video_url(result), target)
@@ -318,6 +399,70 @@ def update_scene(story_id: str, scene_id: str, **fields) -> dict:
     if "characters" in fields and isinstance(fields["characters"], list):
         scene["characters"] = list(fields["characters"])
     return save(story)
+
+
+# --- the whole episode in one go ------------------------------------------------------------
+
+
+def _draw_with_retry(story_id: str, scene_id: str, client: higgsfield.Client | None, retries: int) -> None:
+    """Draw a scene; a failed attempt is tried again with a new seed."""
+    for attempt in range(retries + 1):
+        try:
+            generate_image(story_id, scene_id, client, regenerate=attempt > 0)
+            return
+        except higgsfield.HiggsfieldError as exc:
+            # Unsafe content and money problems do not go away by trying again.
+            if attempt >= retries or exc.status in (401, 402, 403) or "unsafe" in str(exc).lower():
+                raise
+            logger.warning(f"scene {scene_id} failed, trying again: {exc}")
+            time.sleep(2)
+
+
+def complete(story_id: str, base_params: VideoParams, animated: bool = False,
+             progress: Callable[[float, str], None] | None = None,
+             client: higgsfield.Client | None = None, retries: int = 1) -> str:
+    """Draw (and animate) what a story still needs, then make its video.
+
+    Scenes already drawn are kept, so running it again after a failure only
+    pays for what is missing. Returns the task id.
+    """
+    report = progress or (lambda _value, _message="": None)
+    scenes = get(story_id)["scenes"]
+    for index, scene in enumerate(scenes):
+        report(0.65 * index / len(scenes), f"{index + 1}/{len(scenes)}")
+        try:
+            if not _scene(get(story_id), scene["id"]).get("image"):
+                _draw_with_retry(story_id, scene["id"], client, retries)
+            if animated and not _scene(get(story_id), scene["id"]).get("video"):
+                animate(story_id, scene["id"], client)
+        except (higgsfield.HiggsfieldError, StoryError) as exc:
+            failed = get(story_id)
+            _scene(failed, scene["id"])["error"] = str(exc)
+            save(failed)
+            raise StoryError(f"scene {index + 1}: {exc}") from exc
+    return render(story_id, base_params, lambda value, message="": report(0.65 + 0.35 * value, message))
+
+
+def produce(premise: str, character_ids: list[str], seconds: int, language: str, style: str,
+            base_params: VideoParams, channel_id: str = "", animated: bool = False,
+            progress: Callable[[float, str], None] | None = None,
+            client: higgsfield.Client | None = None,
+            on_written: Callable[[str], None] | None = None,
+            image_model: str = "", video_model: str = "") -> dict:
+    """The one-click episode: write the story, draw every scene, make the video.
+
+    ``on_written`` gets the story id as soon as the story exists, so the
+    storyboard can be shown (and the work resumed) if a later step fails.
+    """
+    report = progress or (lambda _value, _message="": None)
+    report(0.02, "writing")
+    story = write(premise, character_ids, seconds, language, style, channel_id=channel_id,
+                  image_model=image_model, video_model=video_model)
+    if on_written:
+        on_written(story["id"])
+    task_id = complete(story["id"], base_params, animated,
+                       lambda value, message="": report(0.1 + 0.9 * value, message), client)
+    return {"story_id": story["id"], "task_id": task_id}
 
 
 # --- render -------------------------------------------------------------------------------

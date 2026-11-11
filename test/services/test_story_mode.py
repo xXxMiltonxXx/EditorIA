@@ -100,8 +100,8 @@ class TestHiggsfieldClient(unittest.TestCase):
 
 class TestCharactersAndStories(unittest.TestCase):
     def setUp(self):
-        self.root = utils.storage_dir("characters", create=True)
-        self.stories = utils.storage_dir("stories", create=True)
+        self.root = utils.library_dir("characters")
+        self.stories = utils.library_dir("stories")
         self.created = []
 
     def tearDown(self):
@@ -136,7 +136,7 @@ class TestCharactersAndStories(unittest.TestCase):
         with patch.object(llm, "_generate_response", return_value=reply) as model:
             draft = story.write("Pituzo y una tarta", [character["id"]], seconds=15, language="es")
         self.created.append(os.path.join(self.stories, draft["id"]))
-        self.assertIn("Pituzo: niño de 8 años", model.call_args.args[0])
+        self.assertIn("Pituzo: niño de 8 años", model.call_args.kwargs["prompt"])
         self.assertEqual(len(draft["scenes"]), 2)
         self.assertEqual(draft["scenes"][0]["characters"], [character["id"]])
         self.assertEqual(draft["hook_title"], "Nadie lo vio venir")
