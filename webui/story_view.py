@@ -26,7 +26,7 @@ import streamlit as st
 from app.config import config
 from app.models.schema import VideoParams
 from app.services import characters, higgsfield, story
-from webui import channels_view, icons, jobs
+from webui import channels_view, icons, jobs, photo_paste
 from webui.channels_view import card_title, note
 
 DEFAULT_STYLE = "3D cartoon, Pixar style, warm cinematic lighting"
@@ -321,9 +321,16 @@ def _render_sides(tr, character: dict) -> None:
         nonce = st.session_state.get(f"photos-nonce-{cid}", 0)
         side_key = f"photo-side-{cid}-{nonce}"
         st.session_state.setdefault(side_key, missing)
-        pick, upload = st.columns([1, 2])
+        pick, paste = st.columns([1, 2], vertical_alignment="bottom")
         picked = pick.selectbox(tr("Story Photo Side"), options, key=side_key)
-        uploads = upload.file_uploader(
+        nonce_key = f"photos-nonce-{cid}"
+        with paste:
+            # Ctrl+V (or the button) saves a copied image on the side chosen at the left.
+            photo_paste.render(
+                tr, cid, {label: view for view, label in side_labels.items()},
+                lambda: f"photo-side-{cid}-{st.session_state.get(nonce_key, 0)}", nonce_key,
+            )
+        uploads = st.file_uploader(
             tr("Story Character Photos"), type=["jpg", "jpeg", "png", "webp"], accept_multiple_files=True,
             key=f"photos-{cid}-{nonce}", help=tr("Story Character Photos Help"),
         )

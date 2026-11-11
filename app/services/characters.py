@@ -16,6 +16,7 @@ side trains a much more consistent Soul ID than several similar pictures.
 
 from __future__ import annotations
 
+import io
 import json
 import os
 import re
@@ -24,6 +25,7 @@ import time
 import uuid
 
 from loguru import logger
+from PIL import Image
 
 from app.services import higgsfield
 from app.utils import utils
@@ -36,6 +38,8 @@ _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,63}$")
 _PHOTO_TYPES = (".jpg", ".jpeg", ".png", ".webp")
 # The sides of a character sheet, in the order they are shown.
 VIEWS = ("front", "left", "right", "back", "body")
+MAX_IMAGE_BYTES = 15 * 1024 * 1024
+_KEPT_FORMATS = {"PNG": ".png", "JPEG": ".jpg", "WEBP": ".webp"}
 KINDS = ("character", "person")
 
 
@@ -180,6 +184,33 @@ def add_photo(character_id: str, filename: str, data: bytes, view: str = "") -> 
         character["views"][view] = name
     character["photos"].append(name)
     return _save(character)
+
+
+def add_image(character_id: str, data: bytes, view: str = "", name: str = "pegada") -> dict:
+    """Add a photo from raw image bytes (a paste from the clipboard, for example).
+
+    The bytes are checked as a real image first: PNG, JPEG and WEBP are kept as
+    they are, any other picture format (BMP, GIF, TIFF...) is saved as PNG, and
+    anything else is refused. Like ``add_photo``, a photo with a ``view`` takes
+    that side's place.
+    """
+    if not data:
+        raise CharacterError("the image is empty")
+    if len(data) > MAX_IMAGE_BYTES:
+        raise CharacterError("the image is too large (max 15 MB)")
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+            extension = _KEPT_FORMATS.get((image.format or "").upper())
+            if extension:
+                payload = data
+            else:
+                buffer = io.BytesIO()
+                image.convert("RGBA" if "A" in image.getbands() else "RGB").save(buffer, "PNG")
+                payload, extension = buffer.getvalue(), ".png"
+    except (OSError, ValueError, Image.DecompressionBombError):
+        raise CharacterError("that is not a valid image") from None
+    return add_photo(character_id, f"{name}{extension}", payload, view)
 
 
 def _remove_file(path: str) -> None:

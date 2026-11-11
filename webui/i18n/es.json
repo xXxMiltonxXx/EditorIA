@@ -831,6 +831,15 @@
     "Story Models Need Connection": "Conecta Higgsfield para ver qué modelos tiene tu cuenta y cuánto cuesta cada uno.",
     "Story Models Help": "Precios que Higgsfield calcula para tu cuenta (por imagen, y por clip de unos 5 s). El modelo se elige al crear cada episodio.",
     "Channel Sources Video Note": "Los videos se transcriben en este PC. La primera vez se descarga el modelo de voz a texto (unos 480 MB).",
-    "Writer Claude Checking": "Comprobando tu sesión de Claude…"
+    "Writer Claude Checking": "Comprobando tu sesión de Claude…",
+    "Story Paste Title": "Pega una imagen",
+    "Story Paste Hint": "Copia una imagen y pulsa Ctrl+V en esta página: se guarda en el lado elegido a la izquierda.",
+    "Story Paste Button": "Pegar",
+    "Story Paste Received": "Imagen recibida…",
+    "Story Paste Empty": "No hay ninguna imagen en el portapapeles.",
+    "Story Paste Blocked": "El navegador no permitió leer el portapapeles: usa Ctrl+V.",
+    "Story Paste Too Big": "La imagen pesa más de 15 MB.",
+    "Story Pasted": "Foto guardada en: {side}",
+    "Story Paste Invalid": "No se pudo guardar la imagen: {reason}"
   }
 }

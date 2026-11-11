@@ -267,3 +267,63 @@ def test_a_model_closed_to_the_account_is_reported_not_guessed():
     down.request = lambda *a, **k: FakeResponse(503, {})
     assert client(down).quote("higgsfield-ai/soul/v2/standard", {}) == (None, True)
     assert client().quote(higgsfield.SOUL_ENDPOINT, {"prompt": "x"}) == (0.05, True)
+
+
+# --- pasting images ----------------------------------------------------------------------------
+
+
+def _picture(fmt: str, size=(40, 60), mode="RGB") -> bytes:
+    import io
+
+    from PIL import Image
+
+    buffer = io.BytesIO()
+    Image.new(mode, size, (200, 120, 40) if mode == "RGB" else (200, 120, 40, 128)).save(buffer, fmt)
+    return buffer.getvalue()
+
+
+def test_a_pasted_image_is_checked_and_saved_on_its_side():
+    character = characters.create("Pituzo", "dog")
+    cid = character["id"]
+    png = _picture("PNG")
+    characters.add_image(cid, png, "front")
+    saved = characters.get(cid)
+    assert open(characters.view_paths(saved)["front"], "rb").read() == png  # PNG is kept as it is
+    assert characters.view_paths(saved)["front"].endswith(".png")
+    characters.add_image(cid, _picture("JPEG"), "left")
+    assert characters.view_paths(characters.get(cid))["left"].endswith(".jpg")
+    # Other picture formats are saved as PNG, with their transparency.
+    characters.add_image(cid, _picture("BMP"), "right")
+    right = characters.view_paths(characters.get(cid))["right"]
+    assert right.endswith(".png") and open(right, "rb").read(8) == b"\x89PNG\r\n\x1a\n"
+    characters.add_image(cid, _picture("GIF", mode="RGB"), "")  # no side: an extra reference
+    assert len(characters.get(cid)["photos"]) == 4
+    # A second picture for a side replaces the first.
+    characters.add_image(cid, _picture("PNG", (80, 80)), "front")
+    assert len(characters.get(cid)["photos"]) == 4
+
+
+def test_anything_that_is_not_an_image_is_refused():
+    cid = characters.create("Pituzo", "dog")["id"]
+    for bad in (b"", b"not an image at all", b"\x89PNG\r\n\x1a\n" + b"broken", b"<svg onload=alert(1)></svg>"):
+        with pytest.raises(characters.CharacterError):
+            characters.add_image(cid, bad, "front")
+    with pytest.raises(characters.CharacterError, match="too large"):
+        characters.add_image(cid, b"0" * (characters.MAX_IMAGE_BYTES + 1), "front")
+    assert characters.get(cid)["photos"] == []  # nothing was saved
+
+
+def test_pasting_saves_the_first_on_the_side_and_reports_the_rest():
+    import base64
+
+    from webui import photo_paste
+
+    cid = characters.create("Pituzo", "dog")["id"]
+    encode = lambda raw: {"name": "x.png", "type": "image/png", "data": base64.b64encode(raw).decode()}  # noqa: E731
+    items = [encode(_picture("PNG")), encode(_picture("PNG", (50, 50))), {"data": "***not base64***"}, "junk", {}]
+    saved, problem = photo_paste.save_pasted(cid, items, "back")
+    assert saved == 2 and problem
+    character = characters.get(cid)
+    assert set(characters.view_paths(character)) == {"back"} and len(character["photos"]) == 2
+    assert photo_paste.save_pasted(cid, "not a list", "front")[0] == 0
+    assert photo_paste.save_pasted(cid, [{"data": "A" * (photo_paste._MAX_BASE64 + 1)}], "front")[0] == 0
