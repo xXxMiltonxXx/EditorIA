@@ -6,7 +6,11 @@
 #
 # Everything that must survive a restart (config, people, settings, characters, stories, delivered videos) lives
 # under /data: mount a volume there.
-FROM python:3.11-slim-trixie
+# The same official image as docker.io/library/python:3.11-slim-trixie (identical digest on Docker Hub, Amazon's and
+# Google's public mirrors), taken from Amazon's mirror because Docker Hub limits anonymous pulls per IP (HTTP 429) and
+# a server building often gets blocked. The digest makes the build FAIL if anything other than that exact image is
+# served. It does not update by itself: to take a newer Python/Debian image, change the digest (see the registry).
+FROM public.ecr.aws/docker/library/python:3.11-slim-trixie@sha256:7032841967d07aa3353905945dc186901c89b6b319c61425f4439f677a4a8a34
 
 COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /usr/local/bin/uv
 
