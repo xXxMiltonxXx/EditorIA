@@ -2,6 +2,7 @@ import base64
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
 import io
+import itertools
 import math
 import os
 import random
@@ -36,6 +37,7 @@ from app.services import (
     ofox,
     task_artifacts,
     video,
+    visual_search,
     volcengine_seedance,
 )
 from app.utils import logging_utils, utils
@@ -132,7 +134,9 @@ def _creator_info(value: Any) -> dict[str, str] | None:
     return creator or None
 
 
-def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, Any]:
+def _material_source_record(
+    item: MaterialInfo, local_path: str, visual_score: visual_search.VisualScore | None = None
+) -> dict[str, Any]:
     """
     为成功下载的素材生成轻量来源记录。
 
@@ -160,6 +164,11 @@ def _material_source_record(item: MaterialInfo, local_path: str) -> dict[str, An
     creator = _creator_info(source.get("creator"))
     if creator:
         record["creator"] = creator
+    if visual_score is not None:
+        record["visual_match"] = {
+            "subject": round(visual_score.subject, 4),
+            "scene": round(visual_score.scene, 4),
+        }
 
     raw_rendition = source.get("rendition")
     if isinstance(raw_rendition, dict):
@@ -407,6 +416,14 @@ def _normalize_tag_word(word: str) -> str:
     return word[:-1] if len(word) > 3 and word.endswith("s") else word
 
 
+def _search_words(text: str) -> list[str]:
+    return [
+        _normalize_tag_word(word)
+        for word in re.findall(r"[^\W\d_]+", text)
+        if len(word) > 2 and word.lower() not in _TERM_STOPWORDS
+    ]
+
+
 def _pixabay_tag_relevance(search_term: str, tags: Any) -> int:
     """Count search-term words that appear in a Pixabay hit's tags.
 
@@ -416,64 +433,51 @@ def _pixabay_tag_relevance(search_term: str, tags: Any) -> int:
     """
     if not isinstance(tags, str):
         return 0
-    tag_words = {
-        _normalize_tag_word(word)
-        for tag in tags.split(",")
-        for word in tag.split()
-    }
-    term_words = {
-        _normalize_tag_word(word)
-        for word in re.findall(r"[A-Za-z]+", search_term or "")
-        if word.lower() not in _TERM_STOPWORDS and len(word) > 2
-    }
+    tag_words = set(_search_words(tags))
+    term_words = set(_search_words(search_term or ""))
     return len(term_words & tag_words)
 
 
-def _subject_words(search_terms: List[str]) -> set[str]:
-    """Words shared by at least half of the search terms, such as "coffee".
-
-    The terms prompt adds the video's main subject to every term, so the shared
-    words name what every clip should show.
-    """
-    terms = [term for term in (search_terms or []) if isinstance(term, str)]
+def _stock_subject(search_terms: List[str]) -> str:
+    """Find a repeated leading subject without promoting action or scenery words."""
+    terms = [_search_words(term) for term in search_terms if isinstance(term, str)]
+    terms = [words for words in terms if words]
     if len(terms) < 2:
-        return set()
+        return ""
     counts: dict[str, int] = {}
-    for term in terms:
-        words = {
-            _normalize_tag_word(word)
-            for word in re.findall(r"[A-Za-z]+", term)
-            if word.lower() not in _TERM_STOPWORDS and len(word) > 2
-        }
-        for word in words:
-            counts[word] = counts.get(word, 0) + 1
-    threshold = math.ceil(len(terms) / 2)
-    return {word for word, count in counts.items() if count >= threshold}
+    for words in terms:
+        first = words[0]
+        counts[first] = counts.get(first, 0) + 1
+    subject, count = max(counts.items(), key=lambda entry: entry[1])
+    if count <= len(terms) / 2 or count < 2:
+        return ""
+    second_words: dict[str, int] = {}
+    for words in terms:
+        if words[0] == subject and len(words) > 1:
+            second_words[words[1]] = second_words.get(words[1], 0) + 1
+    if second_words:
+        second, support = max(second_words.items(), key=lambda entry: entry[1])
+        if support == len(terms):
+            return f"{subject} {second}"
+    return subject
 
 
-def _filter_by_subject_tags(items: List[MaterialInfo], subject_words: set[str]) -> List[MaterialInfo]:
-    """Keep clips tagged with the video subject, if enough of them are.
-
-    Without this, "coffee plant in bloom" also brings dandelions and
-    strawberries, because their tags match "plant" or "fruit". Clips without
-    tags (other providers) pass through unchanged.
-    """
-    if not subject_words:
+def _filter_by_subject_tags(items: List[MaterialInfo], subject: str) -> List[MaterialInfo]:
+    """Prefer the subject as a main tag and reject incidental tag matches."""
+    if not subject:
         return items
 
-    def has_subject(item):
+    matching = []
+    subject_words = set(_search_words(subject))
+    for item in items:
         source_info = item.source_info if isinstance(item.source_info, dict) else {}
         tags = source_info.get("tags")
-        if not isinstance(tags, str):
-            return None
-        words = {_normalize_tag_word(w) for tag in tags.split(",") for w in tag.split()}
-        return bool(words & subject_words)
-
-    verdicts = [has_subject(item) for item in items]
-    if not any(verdict is not None for verdict in verdicts):
-        return items
-    matching = [item for item, verdict in zip(items, verdicts) if verdict is not False]
-    return matching if len(matching) >= _MIN_RELEVANT_HITS else items
+        if isinstance(tags, str) and tags.strip():
+            for index, tag in enumerate(tags.split(",", 3)[:3]):
+                if subject_words <= set(_search_words(tag)):
+                    matching.append((index, item))
+                    break
+    return [item for _, item in sorted(matching, key=lambda pair: pair[0])]
 
 
 def _rank_by_relevance(
@@ -2525,6 +2529,34 @@ def _select_materials_until_duration(
     return selected
 
 
+def _review_stock_downloads(downloaded, matcher: visual_search.Matcher | None, ordered: bool = False):
+    if matcher is None:
+        return [(term, item, path, None) for term, item, path in downloaded]
+    if downloaded:
+        generation_progress.verifying()
+    reviewed = []
+    for term, item, path in downloaded:
+        source = item.source_info if isinstance(item.source_info, dict) else {}
+        scene = term or str(source.get("search_term") or "")
+        reviewed.append((term, item, path, matcher.score(path, item.duration, scene)))
+
+    if matcher.subject:
+        best = max((score.subject for _, _, _, score in reviewed if score is not None), default=0.0)
+        matcher.best_subject_score = max(matcher.best_subject_score, best)
+        # Keep the strongest comparison across passes, even when a catalog
+        # supplies its more relevant shots before a weaker batch.
+        cutoff = max(0.22, min(0.26, matcher.best_subject_score - 0.015))
+        available = [row for row in reviewed if row[3] is None or row[3].subject >= cutoff]
+        if len(available) < len(reviewed):
+            logger.info(f"Stock visual check rejected {len(reviewed) - len(available)} of {len(reviewed)} clips")
+        reviewed = available
+    if not ordered:
+        reviewed.sort(key=lambda row: (
+            0.7 * row[3].subject + 0.3 * row[3].scene if row[3] is not None else -math.inf
+        ), reverse=True)
+    return reviewed
+
+
 def download_videos(
     task_id: str,
     search_terms: List[str],
@@ -2572,9 +2604,9 @@ def download_videos(
             minimum_duration=minimum_duration,
             video_aspect=video_aspect,
         )
-        return _filter_by_subject_tags(items, subject_words)
+        return _filter_by_subject_tags(items, stock_subject)
 
-    subject_words = _subject_words(search_terms)
+    stock_subject = _stock_subject(search_terms) if provider == "pixabay" else ""
 
     material_directory = config.app.get("material_directory", "").strip()
     if material_directory == "task":
@@ -2670,6 +2702,12 @@ def download_videos(
             **image_options,
         )
 
+    if stock_subject and not any(" ".join(_search_words(term)) == stock_subject for term in search_terms):
+        # Search for the subject itself too. Stock catalogs rarely tag the exact
+        # action described by the script, yet often have usable footage of the subject.
+        search_terms = [*search_terms, stock_subject]
+
+    review = visual_search.matcher(stock_subject or _stock_subject(search_terms)) if search_terms else None
     if match_script_order:
         return _download_videos_by_script_order(
             task_id=task_id,
@@ -2680,6 +2718,7 @@ def download_videos(
             max_clip_duration=max_clip_duration,
             material_directory=material_directory,
             progress_callback=progress_callback,
+            visual_matcher=review,
         )
 
     valid_video_items = []
@@ -2704,7 +2743,7 @@ def download_videos(
     material_sources: list[dict[str, Any]] = []
 
     concat_mode_value = getattr(video_concat_mode, "value", video_concat_mode)
-    if concat_mode_value == VideoConcatMode.random.value:
+    if concat_mode_value == VideoConcatMode.random.value and review is None:
         random.shuffle(valid_video_items)
 
     total_duration = 0.0
@@ -2723,6 +2762,9 @@ def download_videos(
             projected_duration += min(max_clip_duration, item.duration)
             if projected_duration > audio_duration:
                 break
+        if review is not None:
+            # Allow a small comparison set without downloading the entire catalog.
+            batch = pending_items[: len(batch) + 2]
         for item in batch:
             source_info = item.source_info if isinstance(item.source_info, dict) else {}
             logger.info(
@@ -2732,17 +2774,17 @@ def download_videos(
         downloaded_materials = _download_materials_in_parallel(
             materials=[("", item) for item in batch],
             material_directory=material_directory,
-            on_downloaded=on_downloaded,
+            on_downloaded=on_downloaded if review is None else None,
         )
         pending_items = pending_items[len(batch):]
-        for _, item, saved_video_path in downloaded_materials:
+        for _, item, saved_video_path, score in _review_stock_downloads(downloaded_materials, review):
             try:
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
                     video_paths.append(saved_video_path)
                     try:
                         material_sources.append(
-                            _material_source_record(item, saved_video_path)
+                            _material_source_record(item, saved_video_path, score)
                         )
                     except Exception as source_error:
                         # 来源记录异常不能把已经成功下载的素材视为下载失败，更不能
@@ -2754,6 +2796,8 @@ def download_videos(
                         )
                     seconds = min(max_clip_duration, item.duration)
                     total_duration += seconds
+                    if review is not None and on_downloaded is not None:
+                        on_downloaded(item)
                     if total_duration > audio_duration:
                         logger.info(
                             f"total duration of downloaded videos: {total_duration} seconds, skip downloading more"
@@ -3366,6 +3410,7 @@ def _download_videos_by_script_order(
     max_clip_duration: int,
     material_directory: str,
     progress_callback: Callable[[float], None] | None = None,
+    visual_matcher: visual_search.Matcher | None = None,
 ) -> List[str]:
     """
     按脚本文案顺序下载素材。
@@ -3419,6 +3464,7 @@ def _download_videos_by_script_order(
     # 未被选中的候选保留到下一轮，避免被整轮统一的下标跳过。
     next_candidate_indices = [0] * len(candidate_groups)
     picked_urls = set()
+    visual_groups: list[list[str]] = [[] for _ in candidate_groups] if visual_matcher else []
     while candidate_groups and total_duration <= audio_duration:
         round_materials = []
         round_urls = set()
@@ -3455,9 +3501,12 @@ def _download_videos_by_script_order(
         downloaded_materials = _download_materials_in_parallel(
             materials=selected_materials,
             material_directory=material_directory,
-            on_downloaded=on_downloaded,
+            on_downloaded=on_downloaded if visual_matcher is None else None,
         )
-        for search_term, item, saved_video_path in downloaded_materials:
+        group_by_url = {item.url: position for position, _, item in round_materials} if visual_matcher else {}
+        for search_term, item, saved_video_path, score in _review_stock_downloads(
+            downloaded_materials, visual_matcher, ordered=True,
+        ):
             try:
                 source_info = (
                     item.source_info if isinstance(item.source_info, dict) else {}
@@ -3469,9 +3518,11 @@ def _download_videos_by_script_order(
                 if saved_video_path:
                     logger.info(f"video saved: {saved_video_path}")
                     video_paths.append(saved_video_path)
+                    if visual_matcher:
+                        visual_groups[group_by_url[item.url]].append(saved_video_path)
                     try:
                         material_sources.append(
-                            _material_source_record(item, saved_video_path)
+                            _material_source_record(item, saved_video_path, score)
                         )
                     except Exception as source_error:
                         logger.warning(
@@ -3481,6 +3532,8 @@ def _download_videos_by_script_order(
                             f"detail={source_error}"
                         )
                     total_duration += min(max_clip_duration, item.duration)
+                    if visual_matcher is not None and on_downloaded is not None:
+                        on_downloaded(item)
                     if total_duration > audio_duration:
                         logger.info(
                             f"total duration of downloaded videos: {total_duration} seconds, skip downloading more"
@@ -3493,6 +3546,12 @@ def _download_videos_by_script_order(
                     f"detail={_redact_request_error(e, item.url)}"
                 )
 
+    if visual_groups:
+        # A rejected first choice may be filled in a later pass. Place its
+        # replacement back in the original narration slot.
+        video_paths = [path for row in itertools.zip_longest(*visual_groups) for path in row if path]
+        order = {Path(path).name: index for index, path in enumerate(video_paths)}
+        material_sources.sort(key=lambda record: order.get(record["local_file"], len(order)))
     logger.success(f"downloaded {len(video_paths)} ordered videos")
     _persist_material_sources(task_id, material_sources)
     return video_paths

@@ -15,6 +15,7 @@ import copy
 import functools
 import hashlib
 import json
+import math
 import os
 import re
 import shutil
@@ -224,6 +225,7 @@ def load_project(task_id: str, index: int = 1) -> dict:
         # Read once here so the editor never goes back to disk for them.
         "params": params,
         "downloaded": [str(item) for item in script.get("downloaded_materials", []) or []],
+        "material_sources": saved.get("material_sources", script.get("material_sources") or []),
         "rendered_fingerprint": saved.get("rendered_fingerprint"),
     }
     if not saved:
@@ -247,6 +249,7 @@ def save_project(project: dict) -> None:
             "bgm_ducking",
             "renders",
             "rendered_fingerprint",
+            "material_sources",
         )
     }
     data["clips"] = _clean_clips(data["clips"])
@@ -411,6 +414,24 @@ def candidate_sources(project: dict) -> list[str]:
     return [source for source in dict.fromkeys(sources) if os.path.isfile(source)]
 
 
+def clip_source(project: dict, clip: dict) -> dict:
+    filename = os.path.basename(clip["source"])
+    return next((item for item in project.get("material_sources") or []
+                 if item.get("local_file") == filename), {})
+
+
+def prepare_replacement(task_id: str, path: str, duration: float) -> str:
+    """Keep the current timeline slot when replacing its visuals."""
+    from app.services import material_upload, story
+
+    if os.path.splitext(path)[1].lower() in material_upload.SUPPORTED_IMAGE_EXTENSIONS:
+        return video.render_image_zoom_video(path, max(1, math.ceil(duration)))
+    if source_duration(path) >= duration:
+        return path
+    name = f"replace-{os.path.splitext(os.path.basename(path))[0]}.mp4"
+    return story.fit_clip(path, duration, os.path.join(_task_dir(task_id), name))
+
+
 def search_footage(term: str, video_source: str, aspect: str, limit: int = 4) -> list[str]:
     """Search the stock provider and download the first results; returns local files."""
     term = (term or "").strip()
@@ -507,6 +528,13 @@ def render(project: dict, progress: Callable[[float, str], None] | None = None) 
     clips = _clean_clips(project.get("clips"))
     if not clips:
         raise EditorError("the timeline has no clips")
+    if _read_json(os.path.join(directory, "script.json")).get("farm_job"):
+        # A video that arrived finished carries its own sound (voices and music): the sound follows the clips,
+        # so a cut in the picture is a cut in the sound too, instead of a narration that decides the length.
+        from app.services import farm
+
+        report(0.02, "audio")
+        farm.rebuild_audio(audio_file, clips)
 
     combined = os.path.join(directory, f"combined-{index}.mp4")
     if clips != _clean_clips(project.get("rendered_clips")) or not os.path.isfile(combined):

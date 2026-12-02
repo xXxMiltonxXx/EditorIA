@@ -1518,3 +1518,137 @@ div[class*="st-key-side-grid"] [data-testid="stImage"] img {
     border-radius: 10px;
     background: #fff;
 }
+
+/* --- Storyboard: loading scenes and the picture viewer ------------------------ */
+
+.mpt-scene-loading {
+    position: relative;
+    display: grid;
+    place-items: center;
+    align-content: center;
+    gap: 0.6rem;
+    aspect-ratio: 9 / 16;
+    overflow: hidden;
+    border: 1px solid rgba(200, 255, 46, 0.35);
+    border-radius: 12px;
+    background: linear-gradient(110deg, rgba(255, 255, 255, 0.03) 30%, rgba(200, 255, 46, 0.1) 50%, rgba(255, 255, 255, 0.03) 70%);
+    background-size: 220% 100%;
+    animation: mpt-skel-shimmer 1.4s linear infinite;
+    color: #c8ff2e;
+    font-size: 0.8rem;
+    font-weight: 600;
+}
+
+.mpt-scene-loading i {
+    width: 1.6rem;
+    height: 1.6rem;
+    border: 3px solid rgba(200, 255, 46, 0.25);
+    border-top-color: #c8ff2e;
+    border-radius: 50%;
+    animation: mpt-spin 0.9s linear infinite;
+}
+
+.mpt-job {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0.35rem 0 0.5rem;
+    padding: 0.7rem 0.9rem;
+    border: 1px solid rgba(200, 255, 46, 0.35);
+    border-radius: 12px;
+    background: linear-gradient(110deg, rgba(255, 255, 255, 0.03) 30%, rgba(200, 255, 46, 0.1) 50%, rgba(255, 255, 255, 0.03) 70%);
+    background-size: 220% 100%;
+    animation: mpt-skel-shimmer 1.4s linear infinite;
+}
+
+.mpt-job i {
+    flex: none;
+    width: 1.35rem;
+    height: 1.35rem;
+    border: 3px solid rgba(200, 255, 46, 0.25);
+    border-top-color: #c8ff2e;
+    border-radius: 50%;
+    animation: mpt-spin 0.9s linear infinite;
+}
+
+.mpt-job b {
+    display: block;
+    color: #c8ff2e;
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.mpt-job span {
+    display: block;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 0.78rem;
+}
+
+.mpt-job.is-small {
+    margin: 0 0 0.4rem;
+    padding: 0.4rem 0.7rem;
+}
+
+.mpt-job.is-small i {
+    width: 0.95rem;
+    height: 0.95rem;
+    border-width: 2px;
+}
+
+.mpt-job.is-small b {
+    font-size: 0.78rem;
+}
+
+@keyframes mpt-spin {
+    to { transform: rotate(360deg); }
+}
+
+.st-key-story_board [data-testid="stImage"] img {
+    cursor: zoom-in;
+}
+
+#mpt-lightbox {
+    position: fixed;
+    inset: 0;
+    z-index: 1000000;
+    display: grid;
+    place-items: center;
+    padding: 1.5rem 1rem 4rem;
+    background: rgba(4, 4, 6, 0.93);
+    cursor: zoom-out;
+}
+
+#mpt-lightbox > img {
+    max-width: 96vw;
+    max-height: calc(100vh - 6.5rem);
+    object-fit: contain;
+    border-radius: 12px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.8);
+}
+
+.mpt-lightbox__bar {
+    position: fixed;
+    bottom: 1rem;
+    left: 50%;
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    padding: 0.45rem 1rem;
+    transform: translateX(-50%);
+    border: 1px solid var(--mpt-line-strong);
+    border-radius: 999px;
+    background: rgba(21, 21, 27, 0.95);
+    color: #ededf0;
+    font-size: 0.85rem;
+    font-variant-numeric: tabular-nums;
+    cursor: default;
+}
+
+.mpt-lightbox__bar a {
+    display: inline-flex;
+    color: #c8ff2e;
+}
+
+.mpt-lightbox__bar .mpt-ico {
+    margin: 0;
+}

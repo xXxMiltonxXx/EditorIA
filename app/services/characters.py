@@ -73,7 +73,7 @@ def _save(character: dict) -> dict:
     temporary = os.path.join(folder, "character.json.tmp")
     with open(temporary, "w", encoding="utf-8") as handle:
         json.dump(character, handle, ensure_ascii=False, indent=1)
-    os.replace(temporary, os.path.join(folder, "character.json"))
+    utils.replace_file(temporary, os.path.join(folder, "character.json"))
     return character
 
 
@@ -149,9 +149,12 @@ def create(name: str, description: str, style: str = "", channel_id: str = "",
 
 def update(character_id: str, **fields) -> dict:
     character = get(character_id)
-    for key in ("name", "description", "style"):
+    if "name" in fields and fields["name"] is not None and not str(fields["name"]).strip():
+        raise CharacterError("the character needs a name")
+    limits = {"name": 100, "description": 1500, "style": 300, "voice": 200}
+    for key in ("name", "description", "style", "voice"):
         if key in fields and fields[key] is not None:
-            character[key] = str(fields[key]).strip()
+            character[key] = str(fields[key]).strip()[:limits[key]]
     if fields.get("kind") in KINDS:
         character["kind"] = fields["kind"]
     if "channel_id" in fields and fields["channel_id"] is not None:
@@ -267,6 +270,60 @@ def delete(character_id: str) -> None:
     shutil.rmtree(_folder(character_id), ignore_errors=True)
 
 
+DESCRIBE_PHOTOS = 5
+_DESCRIBE_SIZE = 1024
+
+
+def describe_prompt(names: list[str], kind: str) -> str:
+    subject = "a real person" if kind == "person" else "a character (a person, an animal or a drawn character)"
+    return (
+        "The image files " + ", ".join(names) + f" in the current folder show {subject}, the same one in "
+        "every file, from different angles. Write ONE line in English, at most 40 words, with only what "
+        "stays the same in every story: what it is (a boy, a woman, a dog...), apparent age, build, skin or "
+        "fur tone, hair (colour, length, style), eyes and distinctive features of the face.\n"
+        "Do NOT mention clothes, shoes, accessories, pose, expression, background or image quality: "
+        "the outfit changes from story to story. Do not name or identify anyone.\n"
+        "Answer with the description only: no quotes, no preface."
+    )
+
+
+def describe(character_id: str, app_config=None) -> str:
+    """The lasting look of a character, written by a vision model from its photos.
+
+    Clothes are left out on purpose: each story chooses its own outfit. The
+    photos are sent reduced, through the user's own Claude sign-in.
+    """
+    from app.services import llm
+
+    character = get(character_id)
+    paths = training_order(character)[:DESCRIBE_PHOTOS]
+    if not paths:
+        raise CharacterError("add at least one photo before describing")
+    images = {}
+    for index, path in enumerate(paths, start=1):
+        try:
+            with Image.open(path) as image:
+                image = image.convert("RGB")
+                image.thumbnail((_DESCRIBE_SIZE, _DESCRIBE_SIZE))
+                buffer = io.BytesIO()
+                image.save(buffer, "JPEG", quality=88)
+        except (OSError, ValueError):
+            continue
+        images[f"{index}.jpg"] = buffer.getvalue()
+    if not images:
+        raise CharacterError("the photos could not be read")
+    try:
+        reply = llm.ask_claude_about_images(
+            describe_prompt(list(images), character.get("kind", "character")), images, app_config
+        )
+    except ValueError as exc:
+        raise CharacterError(f"Claude could not describe the photos: {exc}") from None
+    text = re.sub(r"\s+", " ", reply or "").strip().strip("\"'`").strip()
+    if not text:
+        raise CharacterError("Claude returned no description")
+    return text[:400]
+
+
 def prompt_for(character: dict) -> str:
     """How scene prompts describe this character."""
     parts = [character.get("name", ""), character.get("description", "")]
@@ -309,6 +366,43 @@ def design(character_id: str, client: higgsfield.Client | None = None) -> list[s
 def keep_design(character_id: str, design_path: str) -> dict:
     with open(design_path, "rb") as handle:
         return add_photo(character_id, os.path.basename(design_path), handle.read())
+
+
+REFERENCE_VIEWS = ("front", "body", "left", "right", "back")
+_URL_HOURS = 12
+
+
+def reference_photos(character: dict, limit: int = 2) -> list[str]:
+    """The photos that best show who a character is: the face from the front, the whole body, then the sides."""
+    sides = view_paths(character)
+    ordered = [sides[view] for view in REFERENCE_VIEWS if view in sides]
+    ordered += [path for path in photo_paths(character) if path not in ordered]
+    return ordered[:max(0, limit)]
+
+
+def reference_urls(character_id: str, client: higgsfield.Client, limit: int = 2) -> list[str]:
+    """Public URLs of a character's reference photos, for the image models that draw from photos.
+
+    A photo is uploaded once and its URL reused for some hours, so drawing a
+    whole story does not upload the same picture for every scene.
+    """
+    character = get(character_id)
+    known = character.get("photo_urls") if isinstance(character.get("photo_urls"), dict) else {}
+    fresh = time.time() - _URL_HOURS * 3600
+    urls, changed = [], False
+    for path in reference_photos(character, limit):
+        name = os.path.basename(path)
+        saved = known.get(name) if isinstance(known.get(name), dict) else {}
+        if not saved.get("url") or float(saved.get("at") or 0) < fresh:
+            saved = {"url": client.upload(path), "at": time.time()}
+            known[name] = saved
+            changed = True
+        urls.append(saved["url"])
+    if changed:
+        character = get(character_id)  # the upload took a while: keep what changed meanwhile
+        character["photo_urls"] = {name: item for name, item in known.items() if name in character.get("photos", [])}
+        _save(character)
+    return urls
 
 
 def training_order(character: dict) -> list[str]:

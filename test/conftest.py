@@ -32,6 +32,8 @@ os.environ["MPT_WORKSPACE_DIR"] = os.path.join(_SANDBOX_DIR, "workspaces")
 
 # Channels, characters and stories made by tests stay out of the user's library.
 os.environ["MPT_LIBRARY_DIR"] = os.path.join(_SANDBOX_DIR, "library")
+# Stock tests use fixtures or a stub matcher, independently of installed model weights.
+os.environ["MPT_VISUAL_MODEL_DIR"] = os.path.join(_SANDBOX_DIR, "visual-models")
 
 from app.config import config as _config  # noqa: E402  (needs the variable above)
 

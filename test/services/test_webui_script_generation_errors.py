@@ -5,6 +5,7 @@ from streamlit.testing.v1 import AppTest
 
 from app.config import config
 from app.services import llm, version_checker
+from webui import script_styles
 
 
 ROOT_DIR = Path(__file__).parent.parent.parent
@@ -138,3 +139,56 @@ def test_generated_script_that_quotes_an_error_message_is_applied():
         _widget_by_key(app.text_area, "video_terms").value
         == "python code, programmer laptop"
     )
+
+
+def test_style_template_reaches_generation_and_preserves_existing_custom_instructions():
+    custom_prompt = "Habla como en una conversación tranquila."
+    test_ui = dict(config.ui, video_script_prompt=custom_prompt, paragraph_number=1)
+    test_ui.pop("script_style_preset", None)
+    narration = "¿Sabías que un espresso empieza con algo tan pequeño como una semilla?"
+    prompts = []
+
+    def model(prompt, **kwargs):
+        if _is_terms_prompt(prompt):
+            return '["coffee bean", "espresso"]'
+        prompts.append(prompt)
+        return narration
+
+    with (
+        patch.object(config, "app", dict(config.app, script_generation_backend="local")),
+        patch.object(config, "ui", test_ui),
+        patch.object(config, "try_save_config", return_value=True),
+        patch.object(
+            version_checker,
+            "poll_available_update",
+            return_value=version_checker.UpdateCheckSnapshot(complete=True),
+        ),
+        patch.object(llm, "_generate_response", side_effect=model),
+    ):
+        app = AppTest.from_file(str(WEBUI_MAIN), default_timeout=60)
+        app.session_state["ui_language"] = "es"
+        app.run()
+        style_key = "script_style_preset_es"
+        assert app.selectbox(key=style_key).value == "custom"
+        assert app.text_area(key="video_script_prompt").value == custom_prompt
+
+        app.text_area(key="video_subject").set_value("Café")
+        app.selectbox(key=style_key).set_value("short_video").run()
+        assert all(widget.key != "video_script_prompt" for widget in app.text_area)
+        app.button(key="auto_generate_script").click().run()
+        assert not app.exception
+        assert app.text_area(key="video_script").value == narration
+        assert script_styles.PRESETS["short_video"] in prompts[0]
+        assert custom_prompt not in prompts[0]
+        assert test_ui["script_style_preset"] == "short_video"
+
+        app.selectbox(key=style_key).set_value("custom").run()
+        assert app.text_area(key="video_script_prompt").value == custom_prompt
+
+        app.session_state["task_restore_payload"] = {
+            "task_id": "style-test",
+            "params": {"video_script_prompt": script_styles.PRESETS["news"]},
+        }
+        app.run()
+        assert not app.exception
+        assert app.selectbox(key=style_key).value == "news"

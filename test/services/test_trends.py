@@ -1,9 +1,11 @@
 """Trend sources parsed from canned feeds: no network."""
-import io
+import datetime
 import json
 import unittest
+from email.utils import format_datetime
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import parse_qs, urlsplit
 
 from streamlit.testing.v1 import AppTest
 
@@ -33,8 +35,16 @@ WIKIPEDIA = json.dumps({"items": [{"articles": [
 class FakeResponse:
     def __init__(self, body, status=200):
         self.status_code = status
-        self.raw = io.BytesIO(body)
-        self.raw.read = lambda n=-1, decode_content=True, _r=self.raw.read: _r(n)
+        self.body = body
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        return None
+
+    def iter_content(self, chunk_size):
+        yield self.body
 
 
 def fake_get(url, **kwargs):
@@ -96,6 +106,60 @@ class TestTrendSources(unittest.TestCase):
             items, error = trends.fetch("genre", "terror:day")
         self.assertEqual((items, error), ([], "rate limited"))
 
+    def test_news_and_searches_filter_on_real_rss_dates(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        fresh = format_datetime(now - datetime.timedelta(hours=1))
+        recent = format_datetime(now - datetime.timedelta(days=5))
+        old = format_datetime(now - datetime.timedelta(days=40))
+        body = f"""<rss><channel>
+        <item><title>Hoy - Diario</title><source>Diario</source><pubDate>{fresh}</pubDate></item>
+        <item><title>Esta semana</title><pubDate>{recent}</pubDate></item>
+        <item><title>Fuera del período</title><pubDate>{old}</pubDate></item>
+        <item><title>Fecha desconocida</title></item>
+        </channel></rss>""".encode()
+        with patch.object(trends.requests, "get", return_value=FakeResponse(body)):
+            today, error = trends.fetch("google_news", "EC", period="day")
+            week, _ = trends.fetch("google_news", "EC", period="week")
+            searches, _ = trends.fetch("google_trends", "EC", period="month")
+        self.assertEqual(error, "")
+        self.assertEqual([item.title for item in today], ["Hoy"])
+        self.assertEqual([item.title for item in week], ["Hoy", "Esta semana"])
+        self.assertEqual([item.title for item in searches], ["Hoy - Diario", "Esta semana"])
+
+    def test_genre_queries_use_language_country_and_period_and_keep_partial_results(self):
+        now = datetime.datetime.now(datetime.timezone.utc)
+        date = format_datetime(now - datetime.timedelta(days=2))
+        google = (
+            f"<rss><channel><item><title>Una leyenda</title><pubDate>{date}</pubDate>"
+            "</item></channel></rss>"
+        ).encode()
+        gdelt = json.dumps({"articles": [
+            {"title": "Otro misterio", "language": "Spanish"},
+            {"title": "English headline", "language": "English"},
+        ]}).encode()
+
+        def get_source(url, **kwargs):
+            if "news.google.com" in url:
+                return FakeResponse(google)
+            if "api.gdeltproject.org" in url:
+                return FakeResponse(gdelt)
+            return FakeResponse(b"", 429)
+
+        with patch.object(trends.requests, "get", side_effect=get_source) as get:
+            items, errors = trends.genre_results("terror", "month", "es", "EC")
+        urls = [urlsplit(call.args[0]) for call in get.call_args_list]
+        google_query = parse_qs(next(url.query for url in urls if url.netloc == "news.google.com"))
+        gdelt_query = parse_qs(next(url.query for url in urls if url.netloc == "api.gdeltproject.org"))
+        self.assertEqual(google_query["gl"], ["EC"])
+        self.assertEqual(google_query["hl"], ["es-419"])
+        self.assertIn('"historias de terror"', google_query["q"][0])
+        self.assertIn("when:30d", google_query["q"][0])
+        self.assertIn("sourcelang:spanish sourcecountry:ecuador", gdelt_query["query"][0])
+        self.assertEqual(gdelt_query["timespan"], ["30d"])
+        self.assertTrue(any("/r/HistoriasDeTerror+nosleepespanol/" in url.path for url in urls))
+        self.assertEqual([item.title for item in items], ["Una leyenda", "Otro misterio"])
+        self.assertEqual(errors, {"reddit": "rate limited"})
+
     def test_ideas_keep_the_genre(self):
         prompt = trends.ideas_prompt([trends.Trend("a", "reddit")], "story", "español", 3, [], "Terror")
         self.assertIn("Genre and tone: Terror", prompt)
@@ -125,3 +189,32 @@ def test_use_fills_the_studio_subject():
         assert next(area for area in app.text_area if area.key == "video_subject").value == "ola de frío"
         # A subject now exists, so Generate is available.
         assert not next(button for button in app.button if button.key == "generate_video_button").disabled
+
+
+def test_picker_keeps_selected_period_for_news_and_passes_genre_filters():
+    script = """
+import streamlit as st
+from webui.trends_view import render_trends_picker
+
+st.session_state["ui_language"] = "es"
+render_trends_picker(lambda key: key, "topic")
+"""
+    with (
+        patch.object(config, "ui", {"trends_geo": "MX"}),
+        patch.object(trends, "fetch", return_value=([], "")) as fetch,
+        patch.object(trends, "genre_results", return_value=([], {})) as genres,
+    ):
+        app = AppTest.from_string(script).run()
+        app.toggle(key="trends_on_topic").set_value(True).run()
+        app.segmented_control(key="trends_period_topic").set_value("month").run()
+        app.segmented_control(key="trends_source_topic").set_value("google_news").run()
+        app.selectbox(key="trends_geo_topic_es").set_value("EC").run()
+        assert app.segmented_control(key="trends_period_topic").value == "month"
+        fetch.assert_called_with("google_news", "EC", period="month")
+
+        app.pills(key="trends_category_topic").set_value("terror").run()
+        assert app.selectbox(key="trends_language_topic").value == "es"
+        genres.assert_called_with("terror", "month", "es", "EC", "all")
+        app.selectbox(key="trends_genre_source_topic").set_value("gdelt").run()
+        genres.assert_called_with("terror", "month", "es", "EC", "gdelt")
+        assert not app.exception

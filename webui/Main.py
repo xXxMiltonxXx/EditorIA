@@ -811,7 +811,7 @@ def _initialize_session_state():
 
 # Drafts and the last view come back after a browser reload; this must run
 # before the defaults below fill the same keys with empty values.
-from webui import workspace_state  # noqa: E402
+from webui import script_styles, workspace_state  # noqa: E402
 
 workspace_state.restore()
 workspace_state.keep_alive()
@@ -1330,7 +1330,12 @@ def _render_task_table(filtered_tasks, key_prefix):
             has_restore_data = os.path.isfile(
                 os.path.join(task["task_path"], "script.json")
             )
-            safe_task_key = "".join(ch if ch.isalnum() else "_" for ch in task_id)[:40]
+            # A story's videos share a long id that only differs at the end: cut
+            # alone, two of them got the same key. The short hash keeps each row unique.
+            safe_task_key = (
+                "".join(ch if ch.isalnum() else "_" for ch in task_id)[:40]
+                + "_" + hashlib.sha1(task_id.encode("utf-8")).hexdigest()[:8]
+            )
 
             # 使用 Streamlit 原生 bordered container + columns 保留每行操作。
             # 相比自定义 HTML/CSS 表格，这种方式对 Streamlit 版本变更更稳；
@@ -1587,7 +1592,12 @@ def _apply_restored_params(params):
         "script_language_select", params.get("video_language") or ""
     )
     st.session_state["paragraph_number_input"] = params.get("paragraph_number", 1)
-    st.session_state["video_script_prompt"] = params.get("video_script_prompt") or ""
+    restored_prompt = (params.get("video_script_prompt") or "").strip()
+    restored_style = script_styles.from_prompt(restored_prompt)
+    st.session_state["script_style_preset"] = restored_style
+    _set_stable_widget_value("script_style_preset", restored_style)
+    if restored_style == "custom":
+        st.session_state["video_script_prompt"] = restored_prompt
     restored_system_prompt = params.get("custom_system_prompt") or ""
     st.session_state["custom_system_prompt"] = (
         llm.DEFAULT_SCRIPT_SYSTEM_PROMPT
@@ -1990,6 +2000,8 @@ def _render_pipeline_track(params):
 # Interactive motion that CSS cannot do: a cursor spotlight on the panels, a
 # magnetic Generate button and a phone that tilts toward the cursor. GSAP comes
 # from a CDN; without it the page keeps its CSS animations and works the same.
+from webui import icons as webui_icons  # noqa: E402
+
 _MOTION_COMPONENT = st.components.v2.component(
     "mpt_motion",
     html="",
@@ -2006,6 +2018,41 @@ _MOTION_COMPONENT = st.components.v2.component(
                 panel.style.setProperty("--mx", (event.clientX - rect.left) + "px");
                 panel.style.setProperty("--my", (event.clientY - rect.top) + "px");
             }, { passive: true });
+
+            // Click a picture of the channel workspace to see it large, with its real size.
+            const closeLightbox = () => {
+                const box = document.getElementById("mpt-lightbox");
+                if (box) box.remove();
+            };
+            document.addEventListener("click", (event) => {
+                if (document.getElementById("mpt-lightbox")) {
+                    if (!(event.target.closest && event.target.closest("a"))) closeLightbox();
+                    return;
+                }
+                const image = event.target.closest
+                    && event.target.closest(".st-key-story_board [data-testid='stImage'] img");
+                if (!image) return;
+                const box = document.createElement("div");
+                box.id = "mpt-lightbox";
+                const big = document.createElement("img");
+                const bar = document.createElement("div");
+                bar.className = "mpt-lightbox__bar";
+                const size = document.createElement("span");
+                const save = document.createElement("a");
+                save.innerHTML = __DOWNLOAD_ICON__;
+                save.target = "_blank";
+                save.rel = "noopener";
+                save.download = "";
+                big.addEventListener("load", () => {
+                    size.textContent = big.naturalWidth + " × " + big.naturalHeight + " px";
+                });
+                big.src = image.currentSrc || image.src;
+                save.href = big.src;
+                bar.append(size, save);
+                box.append(big, bar);
+                document.body.appendChild(box);
+            });
+            document.addEventListener("keydown", (event) => { if (event.key === "Escape") closeLightbox(); });
 
             // View switches (studio / stories / editor) rerun the whole page in
             // Python. Cover the old view with a skeleton of the next one right on
@@ -2123,7 +2170,7 @@ _MOTION_COMPONENT = st.components.v2.component(
             };
             document.head.appendChild(script);
         }
-    """,
+    """.replace("__DOWNLOAD_ICON__", json.dumps(webui_icons.svg("download", 1.3))),
 )
 
 
@@ -6220,6 +6267,35 @@ def _render_loomloom_script_generation(params):
     _render_loomloom_candidates()
 
 
+def _render_script_style() -> str:
+    default = _saved_ui_choice(
+        "script_style_preset",
+        script_styles.PRESETS,
+        "custom" if st.session_state["video_script_prompt"].strip() else "auto",
+    )
+    labels = {style: tr(f"Script Style {style}") for style in script_styles.PRESETS}
+    style = stable_selectbox(
+        tr("Script Style Picker"),
+        options=script_styles.PRESETS,
+        default_value=st.session_state.get("script_style_preset", default),
+        key="script_style_preset",
+        format_func=labels.get,
+    )
+    st.session_state["script_style_preset"] = style
+    _set_runtime_config("ui", "script_style_preset", style)
+    if style == "custom":
+        instructions = st.text_area(
+            tr("Custom Script Requirements"),
+            height=100,
+            max_chars=llm.MAX_SCRIPT_PROMPT_LENGTH,
+            placeholder=tr("Custom Script Requirements Placeholder"),
+            key="video_script_prompt",
+        ).strip()
+        _set_runtime_config("ui", "video_script_prompt", instructions)
+        return instructions
+    return script_styles.PRESETS[style]
+
+
 def _render_script_settings(panel, params):
     """渲染文案设置并更新生成参数。"""
     with panel:
@@ -6254,6 +6330,8 @@ def _render_script_settings(panel, params):
                     key="video_subject",
                     label_visibility="collapsed",
                 ).strip()
+            params.video_script_prompt = _render_script_style()
+
             # Topic ideas from what is trending today (free public feeds).
             from webui import trends_view
 
@@ -6339,17 +6417,6 @@ def _render_script_settings(panel, params):
                     _set_runtime_config(
                         "ui", "paragraph_number", params.paragraph_number
                     )
-                    params.video_script_prompt = st.text_area(
-                        tr("Custom Script Requirements"),
-                        height=100,
-                        max_chars=llm.MAX_SCRIPT_PROMPT_LENGTH,
-                        placeholder=tr("Custom Script Requirements Placeholder"),
-                        key="video_script_prompt",
-                    ).strip()
-                    _set_runtime_config(
-                        "ui", "video_script_prompt", params.video_script_prompt
-                    )
-
                     system_prompt = st.text_area(
                         tr("Custom System Prompt"),
                         height=240,
@@ -6389,6 +6456,10 @@ def _render_script_settings(panel, params):
                                 paragraph_number=params.paragraph_number,
                                 video_script_prompt=params.video_script_prompt,
                                 custom_system_prompt=params.custom_system_prompt,
+                                target_seconds=params.video_duration_target,
+                                channel_context=channels.context(
+                                    params.channel_id, params.video_subject
+                                ),
                             )
                         )
 

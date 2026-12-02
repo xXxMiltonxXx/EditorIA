@@ -57,6 +57,9 @@ def test_reusable_generation_settings_survive_a_new_webui_session():
         ),
     ):
         first_session = _new_app()
+        _widget_by_key(first_session.selectbox, "script_style_preset").set_value(
+            "custom"
+        ).run()
         _widget_by_key(first_session.text_area, "video_subject").set_value(
             "One-off subject"
         )
@@ -140,6 +143,7 @@ def test_reusable_generation_settings_survive_a_new_webui_session():
         expected_defaults = {
             "video_language": "en-US",
             "paragraph_number": 3,
+            "script_style_preset": "custom",
             "video_script_prompt": "Keep the hook concise.",
             "custom_system_prompt": "Write a factual short-video script.",
             "video_concat_mode": "sequential",

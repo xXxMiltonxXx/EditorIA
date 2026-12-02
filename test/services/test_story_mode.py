@@ -154,8 +154,12 @@ class TestCharactersAndStories(unittest.TestCase):
         self.created.append(os.path.join(self.stories, draft["id"]))
         payload = story.image_payload(draft, draft["scenes"][0])
         self.assertEqual(payload["custom_reference_id"], "ref-123")
-        self.assertIn("Pituzo waving", payload["prompt"])
+        # The image model never hears the name: it hears who that is and what they look like.
+        self.assertNotIn("Pituzo", payload["prompt"])
+        self.assertIn("main character waving", payload["prompt"])
         self.assertIn("camiseta amarilla", payload["prompt"])
+        self.assertIn("Only the 8-year-old main character in the frame, shown once, nobody else", payload["prompt"])
+        self.assertIn("Style: 3D cartoon", payload["prompt"])
         # Regenerating changes the seed, so it is a new paid request on purpose.
         self.assertIn("seed", story.image_payload(draft, draft["scenes"][0], variation=7))
 

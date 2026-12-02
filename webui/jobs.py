@@ -8,6 +8,7 @@ job twice is refused (a double click never pays twice).
 
 from __future__ import annotations
 
+import html
 import threading
 import time
 
@@ -62,6 +63,12 @@ def forget(key: str) -> None:
             _jobs.pop(key, None)
 
 
+def running() -> dict[str, dict]:
+    """Every job that is running now, by key."""
+    with _jobs_lock:
+        return {key: dict(item) for key, item in _jobs.items() if item.get("state") == "running"}
+
+
 def any_running(prefix: str) -> bool:
     with _jobs_lock:
         return any(k.startswith(prefix) and v.get("state") == "running" for k, v in _jobs.items())
@@ -88,7 +95,14 @@ def show_jobs(prefix: str, tr) -> None:
         jobs = {k: dict(v) for k, v in _jobs.items() if k.startswith(prefix)}
     for key, item in jobs.items():
         if item.get("state") == "running":
-            st.progress(min(1.0, item.get("progress", 0.0)), text=f"{item.get('label')} {item.get('message') or ''}")
+            # Long work must look alive: a spinner, what it is doing and the seconds it has taken.
+            seconds = int(time.time() - item.get("started", time.time()))
+            clock = f"{seconds // 60}:{seconds % 60:02d}"
+            detail = " · ".join(part for part in (str(item.get("message") or "").strip(), clock) if part)
+            st.markdown(
+                f'<div class="mpt-job"><i></i><div><b>{html.escape(str(item.get("label") or ""))}</b>'
+                f'<span>{html.escape(detail)}</span></div></div>', unsafe_allow_html=True)
+            st.progress(min(1.0, item.get("progress", 0.0)))
         elif item.get("state") == "failed" and not st.session_state.get(f"seen-{key}-{item.get('finished')}"):
             st.error(f"{item.get('label')}: {item.get('error')}")
             if st.button(tr("Story Dismiss"), key=f"dismiss-{key}"):

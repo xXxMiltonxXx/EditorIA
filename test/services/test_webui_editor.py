@@ -1,7 +1,6 @@
 """Edit mode in the real WebUI script: entry button, editor view, back."""
 import json
 import subprocess
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
@@ -10,7 +9,7 @@ from streamlit.testing.v1 import AppTest
 
 from app.config import config
 from app.services import material as _material  # noqa: F401  (loads moviepy first)
-from app.services import editor, video
+from app.services import editor, video, web_media
 from app.services import state as sm
 from app.utils import utils
 
@@ -93,6 +92,34 @@ def test_studio_options_survive_a_trip_to_the_editor(editor_app):
         assert not app.exception
         assert {key: config.ui.get(key) for key in keys} == {key: True for key in keys}
         assert all(app.session_state[f"{key}_checkbox"] for key in keys)
+
+
+def test_the_editor_inserts_a_commons_clip_and_keeps_its_credit(editor_app):
+    app, task_dir = editor_app
+    replacement = task_dir / "from-commons.mp4"
+    replacement.write_bytes((task_dir / "clip.mp4").read_bytes())
+    result = web_media.Result(
+        "Castor swimming", "video", ".mp4",
+        "https://upload.wikimedia.org/castor.mp4",
+        "https://commons.wikimedia.org/wiki/File:Castor", "",
+        "Hannu", "Public domain", "", 3.0,
+    )
+    with (
+        patch.object(web_media, "search", return_value=[result]) as search,
+        patch.object(web_media, "import_result", return_value=str(replacement)) as download,
+    ):
+        _button(app, "monitor_open_editor").click().run()
+        app.text_input(key="editor_media_edit-me_0_query").set_value("castor nadando")
+        _button(app, "editor_media_edit-me_0_search").click().run()
+        search.assert_called_once_with("castor nadando", image_only=False)
+        download.assert_not_called()
+        _button(app, "editor_media_edit-me_0_apply").click().run()
+        assert not app.exception
+        download.assert_called_once_with(result)
+
+    saved = editor.load_project("edit-me")
+    assert saved["clips"][0] == {"source": str(replacement), "start": 0.0, "end": 1.5}
+    assert editor.clip_source(saved, saved["clips"][0])["creator"] == {"name": "Hannu"}
 
 
 def test_generate_needs_a_subject_or_a_script(editor_app):

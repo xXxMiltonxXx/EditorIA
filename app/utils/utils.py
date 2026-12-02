@@ -120,6 +120,24 @@ def resource_dir(sub_dir: str = ""):
     return str(paths.resource_directory(sub_dir))
 
 
+def replace_file(temporary: str, target: str, attempts: int = 20) -> None:
+    """Put a freshly written file in the place of another, waiting out a reader.
+
+    On Windows a file cannot be replaced while another thread has it open,
+    and the page reads these files while background work rewrites them.
+    """
+    import time
+
+    for attempt in range(attempts):
+        try:
+            os.replace(temporary, target)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
 def task_dir(sub_dir: str = ""):
     d = os.path.join(storage_dir(), "tasks")
     if sub_dir:

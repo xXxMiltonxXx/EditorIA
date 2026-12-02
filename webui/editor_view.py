@@ -15,7 +15,7 @@ import streamlit as st
 
 from app.services import editor
 from app.utils import utils
-from webui import icons
+from webui import icons, media_picker
 
 TIMELINE_PX_PER_SECOND = 56
 
@@ -687,9 +687,27 @@ def _render_clip_inspector(project: dict, tr) -> None:
             st.button(tr("Editor Use"), key=f"editor_use_{position}", use_container_width=True,
                       on_click=_replace_clip, args=(source,))
 
-    with st.form("editor_search", border=False):
-        term = st.text_input(tr("Editor Search Footage"), placeholder="coffee beans roasting")
-        searched = st.form_submit_button(tr("Editor Search"), icon=":material/search:", use_container_width=True)
+    source = editor.clip_source(project, clip)
+    if source.get("license"):
+        media_picker.credit(tr, source)
+    query = source.get("search_term") or project["subject"].partition("\n")[0]
+    media = media_picker.pick(tr, f"editor_media_{project['task_id']}_{selected}", query)
+    if media:
+        path, credit = media
+        try:
+            path = editor.prepare_replacement(project["task_id"], path, clip["end"] - clip["start"])
+            if credit:
+                credit["local_file"] = os.path.basename(path)
+                project["material_sources"] = [*(project.get("material_sources") or []), credit]
+            _replace_clip(path)
+            st.rerun()
+        except (OSError, RuntimeError, ValueError) as exc:
+            st.error(tr("Media Import Failed").format(error=str(exc)))
+
+    with st.expander(tr("Editor Stock Videos")):
+        with st.form("editor_search", border=False):
+            term = st.text_input(tr("Editor Search Footage"), placeholder="coffee beans roasting")
+            searched = st.form_submit_button(tr("Editor Search"), icon=":material/search:", use_container_width=True)
     if searched and term.strip():
         params = project.get("params", {})
         with st.spinner(tr("Editor Searching")):
@@ -703,7 +721,7 @@ def _render_clip_inspector(project: dict, tr) -> None:
         if found:
             project["extra_sources"] = list(dict.fromkeys(found + list(project.get("extra_sources") or [])))
             st.session_state["editor_project"] = project
-            st.rerun(scope="fragment")
+            st.rerun()
         else:
             st.warning(tr("Editor Nothing Found"))
 

@@ -67,15 +67,20 @@ Generate a script for a video, depending on the subject of the video.
 5. only return the raw content of the script.
 6. do not include "voiceover", "narrator" or similar indicators of what should be spoken at the beginning of each paragraph or line.
 7. you must not mention the prompt, or anything about the script itself. also, never talk about the amount of paragraphs or lines. just write the script.
-8. respond in the same language as the video subject.
+8. use the selected language. If no language is selected, use the language of the video subject.
 9. the first sentence is the hook: a surprising fact, a bold claim or a direct question that makes the viewer keep watching. never open with a greeting, a definition or a generic introduction.
 10. use short, punchy sentences of at most about 15 words, and keep the curiosity going until the last sentence.
 """.strip()
 
 # Earlier versions of the default prompt. The WebUI may have saved one of them as
 # a "custom" prompt; they still mean "use the current default".
+_PREVIOUS_SCRIPT_SYSTEM_PROMPT = DEFAULT_SCRIPT_SYSTEM_PROMPT.replace(
+    "use the selected language. If no language is selected, use the language of the video subject.",
+    "respond in the same language as the video subject.",
+)
 _PREVIOUS_DEFAULT_SCRIPT_SYSTEM_PROMPTS = (
-    DEFAULT_SCRIPT_SYSTEM_PROMPT.split("\n9. the first sentence is the hook")[0].strip(),
+    _PREVIOUS_SCRIPT_SYSTEM_PROMPT.split("\n9. the first sentence is the hook")[0].strip(),
+    _PREVIOUS_SCRIPT_SYSTEM_PROMPT,
 )
 
 
@@ -1103,15 +1108,27 @@ def build_script_prompt(
             "Respect this length: never much shorter, never much longer."
         )
     if language:
-        prompt += f"\n- language: {language}"
+        prompt += f"\n- language: {language} (use this language even if the subject is written in another)"
+    if channel_context.strip():
+        prompt += (
+            "\n\n# Channel Context"
+            "\nUse the channel's facts and continuity. The current request's audience, tone, "
+            "language and format take priority over conflicting channel preferences."
+            "\n\n" + channel_context.strip()
+        )
     if video_script_prompt:
         prompt += f"""
 
 # Additional User Requirements:
+Apply these requirements to the actual narration, including its opening and wording.
+Use them in place of any conflicting default or channel preferences for style, voice and audience.
 {video_script_prompt}
 """.rstrip()
-    if channel_context.strip():
-        prompt += "\n\n" + channel_context.strip()
+    prompt += (
+        f"\n\n# Required Output\nReturn exactly {paragraph_number} non-empty "
+        f"{'paragraph' if paragraph_number == 1 else 'paragraphs'} of narration. "
+        "Use one blank line between paragraphs. Follow the selected language, duration and user requirements."
+    )
 
     return prompt
 
@@ -1175,36 +1192,41 @@ def generate_script(
         response = re.sub(r"\[.*?\]", "", response)
         response = re.sub(r"\(.*?\)", "", response)
 
-        # Split the script into paragraphs
-        paragraphs = response.split("\n\n")
+        # Treat blank lines with whitespace and CRLF the same as plain blank lines.
+        response = response.replace("\r\n", "\n").replace("\r", "\n").strip()
+        return [part.strip() for part in re.split(r"\n(?:[^\S\n]*\n)+", response) if part.strip()]
 
-        # Select the specified number of paragraphs
-        # selected_paragraphs = paragraphs[:paragraph_number]
-
-        # Join the selected paragraphs into a single string
-        return "\n\n".join(paragraphs)
-
+    retry_prompt = prompt
     for i in range(_max_retries):
         try:
             # Scripts are long writing: the writing model if one is set.
-            response = generate_writing(prompt, app_config)
+            response = generate_writing(retry_prompt, app_config)
             if isinstance(response, str) and response.startswith("Error: "):
                 # _generate_response returns provider failures as text. Passing
                 # that text through would make the task treat it as narration.
                 raise ValueError(response)
-            if response:
-                candidate = format_response(_strip_code_fence(response)).strip()
-            else:
+            paragraphs = format_response(_strip_code_fence(response)) if response else []
+            if not response:
                 logging.error("gpt returned an empty response")
-                candidate = ""
 
             # Some upstream providers may return quota errors as plain text.
-            if candidate and "当日额度已消耗完" in candidate:
+            candidate = "\n\n".join(paragraphs)
+            if "当日额度已消耗完" in candidate:
                 raise ValueError(candidate)
 
-            if candidate:
+            if len(paragraphs) == paragraph_number:
                 final_script = candidate
                 break
+            if paragraphs:
+                actual_count = len(paragraphs)
+                logger.warning(
+                    f"model returned {actual_count} script paragraphs, expected {paragraph_number}"
+                )
+                retry_prompt = (
+                    f"{prompt}\n\nThe previous paragraph count was {actual_count}. "
+                    f"Rewrite the full narration with exactly {paragraph_number}. "
+                    "Count the paragraphs before returning the narration."
+                )
         except Exception as e:
             logger.error(f"failed to generate script: {e}")
 
@@ -1309,7 +1331,8 @@ def generate_terms(
 
 ## Constrains:
 1. the search terms are to be returned as a json-array of strings.
-2. each search term should consist of 2-4 words, always add the main subject of the video.
+2. each search term should consist of 2-4 words. Start each term with the same concrete
+   noun or short name for the video's main subject whenever the shot shows that subject.
 3. you must only return the json-array of strings. you must not return anything else. you must not return the script.
 4. the search terms must be related to the subject of the video.
 5. reply with english search terms only.
@@ -1317,6 +1340,9 @@ def generate_terms(
 7. each term must describe something a camera can film: a concrete object, place, person or action (for example "barista pouring coffee", "coffee beans roasting").
 8. never use abstract words such as facts, secrets, curiosities, history, tips, benefits or interesting; they return no stock footage.
 9. make every term visually different from the others; do not repeat the same shot with synonyms.
+10. Search for stock catalog tags: the subject plus a visible action, object, or setting.
+    For a beaver pausing to judge a cracking tree, use "beaver gnawing wood" or
+    "beaver beside tree". Avoid intentions, inferred behavior, and descriptions of thoughts.
 
 ## Output Example:
 {output_example}

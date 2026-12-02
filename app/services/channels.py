@@ -90,7 +90,7 @@ def _save(channel: dict) -> dict:
     temporary = os.path.join(folder, "channel.json.tmp")
     with open(temporary, "w", encoding="utf-8") as handle:
         json.dump(channel, handle, ensure_ascii=False, indent=1)
-    os.replace(temporary, os.path.join(folder, "channel.json"))
+    utils.replace_file(temporary, os.path.join(folder, "channel.json"))
     return channel
 
 
@@ -377,9 +377,19 @@ def _clean_transcript(text: str) -> str:
 # --- episode memory ---------------------------------------------------------------------
 
 
+_memory_lock = threading.RLock()
+
+
 def add_episode(channel_id: str, title: str, summary: str, kind: str = "video", ref: str = "",
                 characters: list[str] | None = None) -> dict:
     """Remember an episode. The same ``ref`` (task or story id) is updated, not doubled."""
+    # Several episodes of a queue are written at once: one at a time here, or one would erase another.
+    with _memory_lock:
+        return _add_episode(channel_id, title, summary, kind, ref, characters)
+
+
+def _add_episode(channel_id: str, title: str, summary: str, kind: str = "video", ref: str = "",
+                 characters: list[str] | None = None) -> dict:
     channel = get(channel_id)
     episode = {
         "id": uuid.uuid4().hex[:8],
@@ -506,8 +516,12 @@ def relevant_passages(channel_id: str, topic: str, budget: int) -> list[tuple[st
     return picked
 
 
-def context(channel_id: str, topic: str = "", budget: int = CONTEXT_CHARS) -> str:
-    """The channel block for the writing prompt ("" when there is no channel)."""
+def context(channel_id: str, topic: str = "", budget: int = CONTEXT_CHARS, skip_ref: str = "") -> str:
+    """The channel block for the writing prompt ("" when there is no channel).
+
+    ``skip_ref`` leaves one episode out of the memory: the story being
+    rewritten must not be told to avoid repeating itself.
+    """
     if not channel_id:
         return ""
     try:
@@ -526,9 +540,11 @@ def context(channel_id: str, topic: str = "", budget: int = CONTEXT_CHARS) -> st
             "## Recurring places and situations (use these exact names; their look never changes)\n"
             + "\n".join(f"- {place['name']}: {place['description']}" for place in channel["places"])
         )
-    episodes = (channel.get("episodes") or [])[-EPISODES_IN_CONTEXT:]
+    remembered = [episode for episode in channel.get("episodes") or []
+                  if not (skip_ref and episode.get("ref") == skip_ref)]
+    episodes = remembered[-EPISODES_IN_CONTEXT:]
     if episodes:
-        first = len(channel["episodes"]) - len(episodes) + 1
+        first = len(remembered) - len(episodes) + 1
         lines.append(
             "## Previous episodes (continue from them; never repeat the same topic or twist)\n"
             + "\n".join(

@@ -121,7 +121,8 @@ def test_no_writing_model_keeps_the_old_call():
 
 def test_channel_context_goes_into_the_script_prompt():
     prompt = llm.build_script_prompt("perros", channel_context="# Channel bible: Pituzo")
-    assert prompt.rstrip().endswith("# Channel bible: Pituzo")
+    assert "# Channel bible: Pituzo" in prompt
+    assert prompt.index("# Channel bible: Pituzo") < prompt.index("# Required Output")
 
 
 def test_a_story_for_a_channel_uses_its_bible_and_is_remembered():

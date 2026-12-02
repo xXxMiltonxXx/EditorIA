@@ -35,6 +35,7 @@ DRAFT_KEYS = (
     "story_cast",
     "story_seconds",
     "story_style",
+    "story_speech",
     "active_channel",
 )
 KEEP_DAYS = 30
@@ -146,7 +147,7 @@ def restore() -> None:
 
 
 # Typed values that must survive while their widget is not on screen.
-KEEP_KEYS = DRAFT_KEYS + ("story_animated", "episode_title", "episode_summary")
+KEEP_KEYS = DRAFT_KEYS + ("story_animated", "episode_title", "episode_summary", "video_script_prompt")
 KEEP_PREFIXES = ("bible-", "channel-preview-")
 
 

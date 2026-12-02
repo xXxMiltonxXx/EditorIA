@@ -49,57 +49,166 @@ CONSOLE_URL = "https://console.higgsfield.ai"
 
 @dataclass(frozen=True)
 class ImageModel:
-    """An image model at one quality. ``reference`` = it keeps a trained character (Soul ID)."""
+    """A text-to-image model at one quality.
+
+    ``fields`` are the fixed request parameters of this entry (its resolution
+    or speed). ``family`` is the Soul family whose trained characters it can
+    use; ``seed`` says whether a new seed makes a new picture.
+    """
 
     key: str
     label: str
     endpoint: str
-    resolution: str
-    reference: bool
+    fields: tuple[tuple[str, object], ...] = ()
+    family: str = ""
+    count_param: str = ""
+    seed: bool = False
+    # Reference photos: how many it accepts (0 = none), and the endpoint and
+    # extra fields of a request that carries them when they differ.
+    photos: int = 0
+    photo_endpoint: str = ""
+    photo_fields: tuple[tuple[str, object], ...] = ()
+
+    @property
+    def reference(self) -> bool:
+        """True when it keeps a character trained by this app (a Soul ID)."""
+        return self.family == SOUL_MODEL_VERSION
+
+    def endpoint_for(self, with_photos: bool) -> str:
+        """Where a request goes: some models have a separate endpoint for requests with reference photos."""
+        return self.photo_endpoint if with_photos and self.photos and self.photo_endpoint else self.endpoint
 
 
 @dataclass(frozen=True)
 class VideoModel:
-    """An image-to-video model and the clip lengths it accepts (seconds)."""
+    """An image-to-video model at one quality, and the clip lengths it accepts (seconds).
+
+    ``aspects`` is set for the models that must be told the frame's shape.
+    """
 
     key: str
     label: str
     endpoint: str
     durations: tuple[int, ...]
-    extra: tuple[tuple[str, object], ...] = ()
+    fields: tuple[tuple[str, object], ...] = ()
+    aspects: tuple[str, ...] = ()
+    # The languages its voices speak, when it only speaks some ("" in the tuple never appears; empty = any).
+    tongues: tuple[str, ...] = ()
+
+    def voices(self, language: str = "") -> bool:
+        """True when it can voice a clip in this language (a code like "es" or "es-ES")."""
+        code = (language or "").split("-")[0].lower()
+        return bool(self.sound) and (not self.tongues or not code or code in self.tongues)
+
+    @property
+    def sound(self) -> tuple[tuple[str, object], ...]:
+        """The fields that make this model voice its clip (empty when it has no sound of its own).
+
+        The catalog turns every model's sound off, because a narrated story
+        brings its own voice. The same switch, turned on, makes the people
+        in the clip speak the line written in the prompt.
+        """
+        on = {"sound": "on", "generate_audio": True}
+        return tuple((name, on[name]) for name, _ in self.fields if name in on)
 
 
-# Endpoints from the Higgsfield docs; parameters as the live API accepts them
-# (its OpenAPI file lists 2K/4K for Soul, the API only takes 720p/1080p).
-IMAGE_MODELS = {
-    model.key: model
-    for model in (
-        ImageModel("soul-v2:1080p", "Soul V2 · 1080p", "higgsfield-ai/soul/v2/standard", "1080p", True),
-        ImageModel("soul-v2:720p", "Soul V2 · 720p", "higgsfield-ai/soul/v2/standard", "720p", True),
-        ImageModel("soul:1080p", "Soul · 1080p", "higgsfield-ai/soul/standard", "1080p", False),
-        ImageModel("soul:720p", "Soul · 720p", "higgsfield-ai/soul/standard", "720p", False),
-    )
-}
-DEFAULT_IMAGE_MODEL = "soul-v2:1080p"
-VIDEO_MODELS = {
-    model.key: model
-    for model in (
-        VideoModel("kling-3-std", "Kling 3.0 Standard", "kling-video/v3.0/std/image-to-video",
+def _images() -> list[ImageModel]:
+    soul = "higgsfield-ai/soul"
+    models = []
+    for quality in ("1080p", "720p"):
+        models += [
+            ImageModel(f"soul-v2:{quality}", f"Soul V2 · {quality}", f"{soul}/v2/standard",
+                       (("resolution", quality),), "v2", "batch_size", True),
+            ImageModel(f"soul-cinema:{quality}", f"Soul Cinema · {quality}", f"{soul}/cinema",
+                       (("resolution", quality),), "cinema", "batch_size", True),
+            ImageModel(f"soul:{quality}", f"Soul · {quality}", f"{soul}/standard",
+                       (("resolution", quality),), "v1", "batch_size", False),
+        ]
+    for quality in ("2k", "1k"):
+        models += [
+            ImageModel(f"grok-image-2:{quality}", f"Grok Image 2 · {quality}", "xai/grok-imagine-image-2.0",
+                       (("resolution", quality), ("quality", "medium")), photos=10),
+            ImageModel(f"qwen-image-3:{quality}", f"Qwen Image 3 · {quality}", "alibaba/qwen-image-3/text-to-image",
+                       (("resolution", quality),), seed=True, photos=3, photo_endpoint="alibaba/qwen-image-3/edit",
+                       photo_fields=(("prompt_extend", False), ("enable_thinking", False))),
+            ImageModel(f"z-image-turbo:{quality}", f"Z-Image Turbo · {quality}", "z-image/turbo",
+                       (("resolution", quality),), seed=True),
+        ]
+    for speed, name in (("QUALITY", "calidad"), ("DEFAULT", "normal"), ("TURBO", "turbo")):
+        models.append(ImageModel(f"ideogram-4:{speed.lower()}", f"Ideogram 4 · {name}", "ideogram/v4.0",
+                                 (("rendering_speed", speed),)))
+    # Marketing Studio takes up to 16 reference photos: people as they are in their pictures, no training.
+    for key, label, fields in (
+        ("marketing-studio:1k", "Marketing Studio · 1k", (("resolution", "1k"), ("quality", "medium"))),
+        ("marketing-studio:2k", "Marketing Studio · 2k", (("resolution", "2k"), ("quality", "medium"))),
+        ("marketing-studio:1k-low", "Marketing Studio · 1k económico", (("resolution", "1k"), ("quality", "low"))),
+    ):
+        models.append(ImageModel(key, label, "marketing-studio/image", (*fields, ("enhance_prompt", False)), photos=16))
+    models += [
+        ImageModel("recraft-4.1-pro", "Recraft 4.1 Pro · 2k", "recraft/v4.1/pro/text-to-image", (("resolution", "2k"),)),
+        ImageModel("recraft-4.1", "Recraft 4.1 · 1k", "recraft/v4.1/text-to-image", (("resolution", "1k"),)),
+    ]
+    return models
+
+
+def _videos() -> list[VideoModel]:
+    silent = (("generate_audio", False),)  # the app adds its own narration and music
+    any_length = tuple(range(1, 31))
+    models = [
+        VideoModel("kling-3-std", "Kling 3.0 Standard · 720p", "kling-video/v3.0/std/image-to-video",
                    tuple(range(3, 16)), (("sound", "off"),)),
-        VideoModel("kling-3-pro", "Kling 3.0 Pro", "kling-video/v3.0/pro/image-to-video",
+        VideoModel("kling-3-pro", "Kling 3.0 Pro · 1080p", "kling-video/v3.0/pro/image-to-video",
                    tuple(range(3, 16)), (("sound", "off"),)),
+        VideoModel("kling-3-4k", "Kling 3.0 4K", "kling-video/v3.0/4k/image-to-video",
+                   tuple(range(3, 16)), (("sound", "off"),)),
+        VideoModel("kling-2.6-pro", "Kling 2.6 Pro", "kling-video/v2.6/pro/image-to-video", (5, 10),
+                   (("sound", "off"),), ("16:9", "9:16", "1:1"),
+                   tongues=("en", "zh")),  # its voices only speak English and Chinese
         VideoModel("kling-2.5-std", "Kling 2.5 Turbo Standard",
                    "kling-video/v2.5-turbo/standard/image-to-video", (5, 10)),
         VideoModel("kling-2.5-pro", "Kling 2.5 Turbo Pro", "kling-video/v2.5-turbo/pro/image-to-video", (5, 10)),
         VideoModel("hailuo-2.3", "Hailuo 2.3 Standard", "minimax/hailuo-2.3/standard/image-to-video", (6, 10)),
+        VideoModel("minimax-h3", "MiniMax H3 · 2K", "minimax/h3/image-to-video", tuple(range(5, 16)),
+                   (("resolution", "2K"),)),
+    ]
+    by_quality = (
+        ("kling-3-turbo", "Kling 3.0 Turbo", "kling-video/v3.0-turbo/image-to-video", tuple(range(3, 16)), (), ()),
+        ("seedance-2.5", "Seedance 2.5", "bytedance/seedance-2.5/image-to-video", tuple(range(4, 31)), silent, ()),
+        ("seedance-2", "Seedance 2.0", "bytedance/seedance-2.0/image-to-video", tuple(range(4, 16)), silent, ()),
+        ("wan-3-prime", "Wan 3.0 Prime", "alibaba/wan-3.0-prime/image-to-video", any_length[1:], silent, ()),
+        ("wan-3", "Wan 3.0", "alibaba/wan-3.0/image-to-video", any_length[1:], silent, ()),
+        ("wan-2.7", "Wan 2.7", "wan/v2.7/image-to-video", tuple(range(2, 16)), (), ()),
+        ("wan-2.6", "Wan 2.6", "wan/v2.6/image-to-video", (5, 10, 15), (), ()),
+        ("ltx-2.5-pro", "LTX 2.5 Pro", "lightricks/ltx-2.5/image-to-video/pro", (6, 8, 10), silent, ("16:9", "9:16")),
+        ("ltx-2.5-fast", "LTX 2.5 Fast", "lightricks/ltx-2.5/image-to-video/fast", (6, 8, 10), silent, ("16:9", "9:16")),
+        ("pixverse-v6", "PixVerse V6", "pixverse/v6/image-to-video", any_length[:15], silent, ()),
+        ("happy-horse-1.1", "Happy Horse 1.1", "alibaba/happy-horse/v1.1/image-to-video", tuple(range(2, 16)), (), ()),
     )
-}
+    for key, label, endpoint, durations, extra, aspects in by_quality:
+        for quality in ("720p", "1080p"):
+            models.append(VideoModel(f"{key}:{quality}", f"{label} · {quality}", endpoint, durations,
+                                     (("resolution", quality), *extra), aspects))
+    return models
+
+
+# Endpoints and parameters from the model pages of the Higgsfield docs
+# (docs.higgsfield.ai/docs/models/..., read 2026-11-11). Which ones an account
+# can use is asked to Higgsfield with ``Client.quote`` before offering them.
+IMAGE_MODELS = {model.key: model for model in _images()}
+DEFAULT_IMAGE_MODEL = "soul-v2:1080p"
+VIDEO_MODELS = {model.key: model for model in _videos()}
 DEFAULT_VIDEO_MODEL = "kling-3-std"
+# Training a Soul ID is charged per training and the API gives no estimate for
+# it (/estimate/ answers "model_not_found"). This is what a self-serve account
+# was charged on 2026-11-11; the interface shows it as an approximate price
+# and asks to confirm before every training.
+SOUL_ID_TRAINING_USD = 2.50
 # A model that Higgsfield answers with one of these is not open to this account.
 _UNAVAILABLE = (404, 423)
 
 
 _RATE = re.compile(r"\$\s*([0-9]+(?:\.[0-9]+)?)")
+_QUALITY_RATE = re.compile(r"\b([0-9]+p|[0-9]+k)\s*:\s*\$\s*([0-9]+(?:\.[0-9]+)?)", re.IGNORECASE)
 
 
 def price_from(result: dict, payload: dict) -> float | None:
@@ -118,12 +227,20 @@ def price_from(result: dict, payload: dict) -> float | None:
     text = str(result.get("pricing_description") or "")
     if "per video second" not in text.lower():
         return None
-    rates = _RATE.findall(text.split("Total price")[0])
+    rates_text = text.split("Total price")[0]
     try:
         seconds = float(payload.get("duration") or 0)
     except (TypeError, ValueError):
         return None
-    if len(rates) != 1 or seconds <= 0:
+    if seconds <= 0:
+        return None
+    # "720p: $0.0839; 1080p: $0.1049": the rate of the resolution that is being asked for.
+    by_quality = {name.lower(): float(rate) for name, rate in _QUALITY_RATE.findall(rates_text)}
+    wanted = str(payload.get("resolution") or "").lower()
+    if wanted and wanted in by_quality:
+        return round(by_quality[wanted] * seconds, 4)
+    rates = _RATE.findall(rates_text)
+    if len(rates) != 1:
         return None
     return round(float(rates[0]) * seconds, 4)
 
@@ -137,27 +254,60 @@ def video_model(key: str | None) -> VideoModel:
 
 
 def image_request(model_key: str | None, prompt: str, reference_id: str | None, aspect_ratio: str,
-                  count: int = 1) -> dict:
-    """The request body of an image for the chosen model and quality."""
+                  count: int = 1, image_urls: list[str] | None = None) -> dict:
+    """The request body of an image for the chosen model and quality.
+
+    ``image_urls`` are reference photos (public URLs) of who is in the image;
+    only the models that accept photos get them, and never more than they take.
+    """
     model = image_model(model_key)
-    aspect = aspect_ratio if aspect_ratio in ASPECT_RATIOS else "9:16"
-    if model.endpoint.endswith("soul/v2/standard"):
-        payload = Client.soul_image_payload(prompt, reference_id if model.reference else None, aspect,
-                                            model.resolution)
-        payload["batch_size"] = max(1, min(4, int(count)))
-        return payload
-    return {"prompt": prompt[:2000], "aspect_ratio": aspect, "resolution": model.resolution,
-            "num_images": max(1, min(4, int(count)))}
+    photos = list(image_urls or [])[:model.photos]
+    payload: dict = {
+        # A request with photos also says who is who, so it runs longer; these models read long prompts.
+        "prompt": prompt[:4000 if model.photos else 2000],
+        "aspect_ratio": aspect_ratio if aspect_ratio in ASPECT_RATIOS else "9:16",
+    }
+    payload.update(dict(model.fields))
+    if photos:
+        payload.update(dict(model.photo_fields))
+        payload["image_urls"] = photos
+    if model.count_param:
+        payload[model.count_param] = 4 if int(count) > 1 else 1  # Soul draws one image or a batch of four
+    if model.reference and reference_id:
+        payload["custom_reference_id"] = reference_id
+        payload["custom_reference_strength"] = 1.0
+    return payload
 
 
-def video_request(model_key: str | None, image_url: str, prompt: str, seconds: float) -> dict:
-    """The request body of a clip: the shortest length the model accepts that covers the scene."""
+def _nearest_aspect(aspect_ratio: str, allowed: tuple[str, ...]) -> str:
+    """The allowed shape closest to the wanted one (a square frame goes to the first allowed)."""
+    if aspect_ratio in allowed:
+        return aspect_ratio
+    try:
+        width, height = (float(part) for part in aspect_ratio.split(":"))
+    except ValueError:
+        return allowed[0]
+    wanted = "9:16" if height > width else "16:9"
+    return wanted if wanted in allowed else allowed[0]
+
+
+def video_request(model_key: str | None, image_url: str, prompt: str, seconds: float,
+                  aspect_ratio: str = "9:16", sound: bool = False) -> dict:
+    """The request body of a clip: the shortest length the model accepts that covers the scene.
+
+    With ``sound`` the model makes the clip's audio too (the voices of a
+    story whose characters speak); a model without sound ignores it.
+    """
     model = video_model(model_key)
     wanted = max(1, int(-(-float(seconds) // 1)))
     duration = next((value for value in model.durations if value >= wanted), model.durations[-1])
     payload = {"image_url": image_url, "prompt": (prompt or "Subtle cinematic motion.")[:2500],
                "duration": duration}
-    payload.update(dict(model.extra))
+    payload.update(dict(model.fields))
+    if sound:
+        payload.update(dict(model.sound))
+    if model.aspects:
+        payload["aspect_ratio"] = _nearest_aspect(aspect_ratio, model.aspects)
     return payload
 
 
@@ -461,9 +611,14 @@ class Client:
 
     # --- generation ---------------------------------------------------------------------
 
-    def submit(self, endpoint: str, payload: dict) -> dict:
+    def submit(self, endpoint: str, payload: dict, nonce: str = "") -> dict:
+        """Start a paid generation. The same request is never charged twice.
+
+        ``nonce`` makes a deliberate repeat ("draw it again") a new request for
+        the models that have no seed to change.
+        """
         return self._request(
-            "POST", endpoint, payload, idempotency_key=_idempotency_key(endpoint, payload)
+            "POST", endpoint, payload, idempotency_key=_idempotency_key(endpoint, payload, nonce)
         )
 
     def wait(self, request: dict, timeout: float = 900, interval: float = 3.0,
