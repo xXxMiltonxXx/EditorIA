@@ -1430,6 +1430,7 @@
     "Farm Publish Where": "Where",
     "Farm Publish Confirm": "Yes, publish on {where}",
     "Farm Published": "Published on {where}",
-    "Farm Notify Failed": "Could not send: check the address or the token."
+    "Farm Notify Failed": "Could not send: check the address or the token.",
+    "Farm Managed": "This hub runs on a server that is always on: the server watches and restarts it, and it already has its public address. There is nothing to switch on or open here."
   }
 }

@@ -93,6 +93,11 @@ st.set_page_config(
 )
 
 
+# On a server anyone can reach, nothing below is drawn until the password is right (a no-op on a personal computer).
+from webui import admin_gate  # noqa: E402
+
+admin_gate.require_login()
+
 # Streamlit 1.59 会在页面右上角默认展示 Deploy、skills nudge 等平台入口。
 # MoneyPrinterTurbo 是面向终端用户的本地工具，这些入口会造成顶部大块空白，
 # 也会让新用户误以为需要安装额外组件。这里统一隐藏 Streamlit 平台工具栏，

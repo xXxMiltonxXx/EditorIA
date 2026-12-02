@@ -1,0 +1,35 @@
+# The farm on a server that is always on: the hub (workers, invitations), the admin screen (behind a password)
+# and a router in front of both, in ONE container with ONE public port.
+#
+#   docker build -f Dockerfile.server -t farm .
+#   docker run -p 8080:8080 -e PORT=8080 -e MPT_ADMIN_PASSWORD=... -e MPT_PUBLIC_URL=https://... -v farm-data:/data farm
+#
+# Everything that must survive a restart (config, people, settings, characters, stories, delivered videos) lives
+# under /data: mount a volume there.
+FROM python:3.11-slim-trixie
+
+COPY --from=ghcr.io/astral-sh/uv:0.12.12 /uv /usr/local/bin/uv
+
+WORKDIR /MoneyPrinterTurbo
+ENV PYTHONPATH="/MoneyPrinterTurbo" \
+    PYTHONUNBUFFERED=1 \
+    MPT_HOME=/data \
+    MPT_REQUIRE_PASSWORD=1 \
+    MPT_SERVER=1
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends git ffmpeg nginx gettext-base \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY requirements.txt requirements-security.txt ./
+RUN export UV_HTTP_TIMEOUT=60 UV_HTTP_RETRIES=3; \
+    uv pip install --system --no-cache --overrides requirements-security.txt \
+        -r requirements.txt 'setuptools>=82.0.1' 'wheel>=0.46.2'
+
+COPY . .
+# A start script written on Windows may carry CRLF line endings, which Linux cannot run.
+RUN sed -i 's/\r$//' docker/start.sh && chmod +x docker/start.sh && mkdir -p /data
+
+EXPOSE 8080
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s CMD python -c "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/farm/health' % os.environ.get('PORT','8080'), timeout=4)" || exit 1
+CMD ["bash", "docker/start.sh"]

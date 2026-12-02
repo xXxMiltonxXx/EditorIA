@@ -27,6 +27,12 @@ STALE_SECONDS = 45
 TASK_NAME = "MoneyPrinterFarm"
 
 
+def managed() -> bool:
+    """True when a server supervises the hub (the container starts it and restarts everything if it stops). The screen
+    must not offer to switch it off or on: stopping the hub there would restart the whole container."""
+    return os.environ.get("MPT_SERVER") == "1"
+
+
 def _status_path() -> str:
     return os.path.join(utils.library_dir("farm"), "hub.json")
 

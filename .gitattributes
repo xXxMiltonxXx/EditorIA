@@ -14,3 +14,6 @@
 *.otf binary
 *.woff binary
 *.woff2 binary
+docker/*.sh text eol=lf
+docker/*.template text eol=lf
+Dockerfile* text eol=lf

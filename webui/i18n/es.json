@@ -1208,6 +1208,7 @@
     "Farm Publish Where": "Dónde",
     "Farm Publish Confirm": "Sí, publicar en {where}",
     "Farm Published": "Publicado en {where}",
-    "Farm Notify Failed": "No se pudo enviar: revisa la dirección o el token."
+    "Farm Notify Failed": "No se pudo enviar: revisa la dirección o el token.",
+    "Farm Managed": "Este hub corre en un servidor que siempre está encendido: él lo vigila y lo reinicia, y ya tiene su dirección pública. Aquí no hay nada que encender ni abrir."
   }
 }

@@ -34,6 +34,16 @@ def _render_door(tr) -> None:
                     st.caption(f":material/info: {note}")
         else:
             st.info(tr("Farm Hub Off"), icon=":material/power_settings_new:")
+        if farm_hub.managed():
+            # A server runs and watches the hub, and has its own public address: nothing to switch or open here.
+            st.caption(tr("Farm Managed"))
+            public = farm.public_url()
+            if public:
+                st.markdown(f"**{tr('Farm Public')}**")
+                st.code(public, language=None)
+            else:
+                st.warning(tr("Farm No Public"), icon=":material/warning:")
+            return
         row = st.columns(2)
         if row[0].button(tr("Farm Turn Off") if hub["alive"] else tr("Farm Turn On"), key="farm_power",
                          type="secondary" if hub["alive"] else "primary", use_container_width=True,
@@ -41,7 +51,8 @@ def _render_door(tr) -> None:
             farm_hub.stop() if hub["alive"] else farm_hub.start_detached()
             st.rerun()
         installed = farm_hub.autostart_installed()
-        if row[1].toggle(tr("Farm Autostart"), value=installed, key="farm_autostart", help=tr("Farm Autostart Help")) != installed:
+        if os.name == "nt" and row[1].toggle(tr("Farm Autostart"), value=installed, key="farm_autostart",
+                                              help=tr("Farm Autostart Help")) != installed:
             (farm_hub.remove_autostart if installed else farm_hub.install_autostart)()
             st.rerun()
         st.caption(tr("Farm Independent"))
