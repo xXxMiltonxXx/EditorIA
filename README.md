@@ -1,636 +1,435 @@
-<div align="center">
+# EditorIA · Granja de clips
 
-# MoneyPrinterTurbo 💸
+Una forma de producir muchos videos cortos y largos cada día **sin pagar APIs de generación**: las personas del equipo
+prestan su computadora y su propia suscripción, y esta aplicación reparte el trabajo, lo revisa y lo organiza.
 
-### 一站式 AI 短视频生成工具
+> Está construida sobre MoneyPrinterTurbo (el generador de videos original, que sigue dentro del proyecto).
+> Este documento explica la parte nueva: la **granja de clips**.
 
-只需提供视频<b>主题</b>或<b>关键词</b>，即可自动生成视频脚本、匹配素材、生成字幕和背景音乐，并合成高清短视频。
+**Cómo leer este documento**
 
-[![Version](https://img.shields.io/github/v/release/harry0703/MoneyPrinterTurbo?color=blue&label=version)](https://github.com/harry0703/MoneyPrinterTurbo/releases)
-[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-lightgrey.svg)](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest)
-[![Python](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
-[![Downloads](https://img.shields.io/github/downloads/harry0703/MoneyPrinterTurbo/total)](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest)
+- **Parte 1 · Para todos** (secciones 1 a 3): qué es, cómo se usa y qué necesita cada persona. No hace falta saber programar.
+- **Parte 2 · Para el equipo técnico** (secciones 4 a 11): arquitectura, instalación, comandos, configuración y despliegue.
 
-<a href="https://trendshift.io/repositories/8731" target="_blank"><img src="https://trendshift.io/api/badge/repositories/8731" alt="harry0703%2FMoneyPrinterTurbo | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-<a href="https://www.star-history.com/harry0703/moneyprinterturbo"><img src="https://api.star-history.com/badge?repo=harry0703/MoneyPrinterTurbo" alt="Star History Rank" style="height: 55px;" height="55"/></a>
-
-简体中文 | [English](README-en.md) | [日本語](README-ja.md) | [版本发布](https://github.com/harry0703/MoneyPrinterTurbo/releases) | [问题反馈](https://github.com/harry0703/MoneyPrinterTurbo/issues)
-
-</div>
-
-## 界面预览 🖥️
-
-<h4 align="center">WebUI</h4>
-
-![](docs/webui.jpg)
-
-<h4 align="center">API</h4>
-
-![](docs/api.jpg)
+Si no eres técnico, puedes parar al final de la sección 3 sin perderte nada.
 
 ---
 
-## 特别感谢 ❤️
+# Parte 1 · Para todos
 
-<div align="center">
-  <a href="https://platform.kimi.com?track_id=track-6eec1e56a4494e52adcaebbcbbefce59&aff=moneyprinterturbo" target="_blank"><img src="docs/sponsors/kimi-k3.1-pro-banner-zh.webp" alt="Kimi 赞助 MoneyPrinterTurbo" width="100%"></a>
-</div>
+## 1. Qué es y para qué sirve
 
-感谢 [Kimi](https://platform.kimi.com?track_id=track-6eec1e56a4494e52adcaebbcbbefce59&aff=moneyprinterturbo) 赞助本项目！[Kimi K3.1 Pro](https://www.kimi.com/blog/kimi-k3?aff=moneyprinterturbo) 是 Moonshot AI 迄今能力最强的 3T 级开放权重模型，拥有原生视觉能力与 100 万 Token 上下文，在知识工作、推理和长周期任务中展现前沿性能。在 MoneyPrinterTurbo 中，K3.1 Pro 能直接驱动视频创作，不仅撰写视频文案，还会提炼素材搜索关键词、决定成片画面；对内容理解越准确，匹配到的素材就越贴题。
+Imagina una **fábrica de videos** con tres piezas:
 
-**MoneyPrinterTurbo 用户专属优惠：新用户通过专属链接注册，首次成功充值可获充值金额 10% 的 API 额度。活动截至 2026 年 12 月 31 日。前往 Kimi 开放平台（[中文站](https://platform.kimi.com?track_id=track-6eec1e56a4494e52adcaebbcbbefce59&aff=moneyprinterturbo)｜[Global](https://platform.kimi.ai?track_id=track-9e3b711aa2594e378f6fe5b8de718a76&aff=moneyprinterturbo)）体验 API。**
-<br>
+| Pieza | Qué hace | Quién la usa |
+|---|---|---|
+| **La pantalla del administrador** | Ahí se escriben las ideas, se eligen los personajes, se ve todo lo que ocurre, se aprueba y se publica. Está protegida con contraseña. | Quien administra |
+| **El hub** (el "centro") | Es el repartidor. Guarda la lista de trabajos, decide quién hace cuál, recibe los videos terminados y los revisa. Está encendido todo el día en un servidor propio (hoy administrado con Easypanel), así que **no depende de que el computador de nadie esté prendido**. | Nadie lo toca: trabaja solo |
+| **Los trabajadores** | Personas del equipo que prestan su computadora. En ella corre un **agente** (por ejemplo Antigravity, que usa Gemini). El agente toma un trabajo, hace el video con **la suscripción de esa persona** y lo devuelve. | Cada persona invitada |
 
-<table align="center">
-  <tr>
-    <td align="center" width="120">
-      <a href="https://www.volcengine.com/activity/ai618?utm_campaign=hw&utm_content=hw&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=MoneyPrinterTurbo"><img src="docs/sponsors/volcengine-logo.svg" alt="火山引擎" height="32"></a><br>
-      <a href="https://www.volcengine.com/activity/ai618?utm_campaign=hw&utm_content=hw&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=MoneyPrinterTurbo"><strong>火山引擎</strong></a>
-    </td>
-    <td align="left">
-      感谢字节火山引擎赞助本项目！火山方舟 Agent/Coding Plan 国模套餐<strong>首购 9.9</strong>，支持 GLM-5.3、Kimi-K3、DeepSeek、MiniMax、Doubao 等，注册免费领 <strong>2500w Token</strong>，统一 API，适配编码与智能体开发。<a href="https://www.volcengine.com/activity/ai618?utm_campaign=hw&utm_content=hw&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=MoneyPrinterTurbo">立即前往</a>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://go.apimart.ai/gh-moneyprinterturbo"><img src="docs/sponsors/apimart-logo.png" alt="APIMart" width="100"></a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://go.apimart.ai/gh-moneyprinterturbo">APIMart</a> 赞助了本项目！APIMart 是专注 AI 图片/视频生成的低价 API 平台，<strong>GPT-Image-2 低至 &#36;0.006/张，1 美元可出图 160+ 张</strong>。<strong>图片、视频一套异步 API 通吃，换模型不改代码</strong>；提交任务拿 ID，通过轮询或回调获取结果，支持万张级批量生成。按量付费、无月费，通过<a href="https://go.apimart.ai/gh-moneyprinterturbo">此注册链接</a>注册即可开用。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://metaso.cn/minimax-h3/?s=MPT"><img src="docs/sponsors/metaso-logo.png" alt="秘塔科技" width="100"></a><br>
-      <a href="https://metaso.cn/minimax-h3/?s=MPT"><strong>秘塔科技</strong></a>
-    </td>
-    <td align="left">
-      <strong>MiniMax H3 视频生成 API｜秘塔科技</strong><br>
-      秘塔科技提供高性价比的 MiniMax H3 视频生成服务：<strong>768P 仅 0.09 元/秒，2K 仅 0.15 元/秒</strong>。支持原生 2K、音画同步，API 兼容 <strong>OpenAI 协议</strong>，同时支持 <strong>ComfyUI</strong>，无需自行部署 GPU。<br>
-      🎁 通过 <a href="https://metaso.cn/minimax-h3/?s=MPT">MoneyPrinterTurbo专属链接注册</a>，即可领取赠送额度及专属优惠。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://infistar.cc/register?aff=6T4EYXP2&amp;ref_source=link"><img src="docs/sponsors/infistar-logo.svg" alt="Infistar.cc 无限星河" height="56"></a><br>
-      <a href="https://infistar.cc/register?aff=6T4EYXP2&amp;ref_source=link"><strong>Infistar.cc 无限星河</strong></a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://infistar.cc/register?aff=6T4EYXP2&amp;ref_source=link">Infistar.cc 无限星河</a> 赞助本项目！Infistar.cc 提供高性价比的大模型 API 服务：大模型低至<strong>官方 0.1 折</strong>，AI 生图低至 <strong>¥0.06/张</strong>。<br>
-      <strong>一个 API Key，覆盖文案、图片与视频创作</strong>，支持 GPT、Claude、Gemini、DeepSeek、通义千问、可灵等主流模型，无需分组。<br>
-      <strong>全模型支持验真</strong>，价格透明，正规备案，人民币实时计费，<strong>支持对公发票</strong>。<br>
-      🎁 MPT 专属福利：通过<a href="https://infistar.cc/register?aff=6T4EYXP2&amp;ref_source=link">专属链接注册</a>即送 <strong>&#36;5 体验额度</strong>，并享首充特惠。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=moneyprinterturbo"><img src="docs/sponsors/ofox-logo.svg" alt="OfoxAI" width="120"></a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=moneyprinterturbo">OfoxAI</a> 赞助本项目！MoneyPrinterTurbo 已集成 Ofox 多模型文生视频，配置 API Key 即可使用。Seedance、MiniMax H3、Wan 生成视频素材，GPT Image 2.5、Seedream 制作封面配图，GPT、Claude、Gemini、DeepSeek 打磨脚本、辅助开发。<strong>一个 Key，文本、图像、视频共用余额</strong>；提供 OpenAI 兼容接口及 Anthropic、Gemini 原生接口。<strong>按量付费、价格公开、官方渠道接入，稳定高速不限量</strong>，前往 <a href="https://ofox.ai/?utm_source=github&amp;utm_medium=sponsorship&amp;utm_content=moneyprinterturbo">OfoxAI 查看模型与价格</a>。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://www.shengsuanyun.com/?from=CH_XUQ4OTSK"><img src="docs/sponsors/shengsuanyun-logo.jpg" alt="胜算云" height="56"></a><br>
-      <a href="https://www.shengsuanyun.com/?from=CH_XUQ4OTSK"><strong>胜算云</strong></a>
-    </td>
-    <td align="left">
-      感谢<a href="https://www.shengsuanyun.com/?from=CH_XUQ4OTSK">胜算云</a>对本项目的赞助！胜算云是面向 AI 原生团队的模型 API 聚合平台，汇集 Claude、ChatGPT、Gemini 等海内外大语言模型及多媒体模型，支持统一接入与按量调用。<br>
-      平台坚持合规 API 服务，杜绝逆向工程和资源稀释。此外平台提供企业级定制网关，包括团队成本与权限管理、智能路由、安全防护及 BYOK 密钥托管，并提供发票服务。<br>
-      🎁新用户通过<a href="https://www.shengsuanyun.com/?from=CH_XUQ4OTSK">此链接</a>注册，即可领取 10 元 Token 体验额度。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://www.ucloud.cn/site/active/astraflow?ytag=geo_waituo_Money"><img src="docs/sponsors/astraflow-logo.png" alt="星图 AstraFlow" height="56"></a><br>
-      <a href="https://www.ucloud.cn/site/active/astraflow?ytag=geo_waituo_Money"><strong>星图 AstraFlow</strong></a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://www.ucloud.cn/site/active/astraflow?ytag=geo_waituo_Money">星图 AstraFlow</a> 赞助本项目！<a href="https://f.howxm.com/xs/u/HVFW5X8EIYV1">点击领取 50 元算力金</a><br>
-      🎬 <strong>视频模型一站式调用</strong>：聚合 MiniMax-H3，Seedance-2.5 等主流视频生成模型，文案生成 + 视频生成一个平台全搞定，无需多端注册、多处对接<br>
-      🚀 <strong>200+ 大模型一键调用，新模型当日上架</strong>：聚合 DeepSeek V4.1、Kimi K3、Qwen 3.8 Max、GLM 5.3 等 200+ 主流大模型，新模型上线当天即可接入<br>
-      💰 <strong>UCloud 上市公司出品，调用计费透明可控</strong>：按 Key 级别计费，调用明细全程可查<br>
-      🎁 <strong>MoneyPrinterTurbo 用户专属福利</strong>：通过<a href="https://www.ucloud.cn/site/active/astraflow?ytag=geo_waituo_Money">专属推广链接</a>注册，即享新用户赠送额度，开箱即用！
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://www.runninghub.ai/call-api?source=github"><img src="docs/sponsors/runninghub-logo.png" alt="RunningHub" width="56"></a><br>
-      <a href="https://www.runninghub.ai/call-api?source=github">RunningHub API</a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://www.runninghub.ai/call-api?source=github">RunningHub API</a> 赞助本项目！<br>
-      • Seedance 满血版 API 接入<strong>全网骨折价</strong>，在线工具低至 <strong>0.21元/秒</strong>，节省 <strong>60%-80%成本</strong>！<br>
-      • 超稳定高并发高<strong>折扣</strong>，随用随充按需弹性付费，不捆绑不排队不抽卡<br>
-      • 无限画布、ComfyUI、Agent 等在线工具从剧本到成片全链路制作<br>
-      • 一站式接入LLM API、多模态API、工作流API、Al应用<br>
-      • 400+ 主流模型（<strong>支持国际版权限</strong>）8000+版本<strong>任选</strong><br>
-      • 数千家企业信赖，<strong>500万C端月活</strong>验证<br>
-      折扣与免费测试可联系 <a href="mailto:zhenyuedong@haima.me">zhenyuedong@haima.me</a>，或<a href="https://www.runninghub.ai/call-api?source=github">查看模型与接口</a>。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo"><img src="docs/sponsors/jalapeno-logo.png" alt="Jalapeno Cloud" width="56"></a><br>
-      <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo"><strong>Jalapeno Cloud</strong></a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo">Jalapeno Cloud</a> 赞助本项目！<br>
-      一站式接入多种 AI 模型，兼容 OpenAI 与 Anthropic API，满足 AI 应用开发与内容创作需求。<br>
-      新用户注册领免费额度，充值<strong>额外赠送最高 20%</strong>；DeepSeek-V4.1-flash、GLM-5.3-flash 等模型<strong>低至 5 折</strong>，Doubao-Seedance-2.5 <strong>长期 9 折</strong>。官方源头，品质保证。<br>
-      👉 <a href="https://www.jalapeno-cloud.ai/MoneyPrinterTurbo">立即注册，领取专属体验金</a>
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://reccloud.cn"><img src="docs/sponsors/reccloud-logo.svg" alt="录咖" height="36"></a><br>
-      <a href="https://reccloud.cn">录咖 AI</a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://reccloud.cn">录咖（AI 智能多媒体服务平台）</a> 基于本项目提供免费的 <strong>AI 视频生成器</strong>，无需部署，在线即可使用，对新手更加友好。
-    </td>
-  </tr>
-  <tr>
-    <td align="center" width="120">
-      <a href="https://picwish.cn"><img src="docs/sponsors/picwish-logo.svg" alt="佐糖" height="36"></a><br>
-      <a href="https://picwish.cn">佐糖</a>
-    </td>
-    <td align="left">
-      感谢 <a href="https://picwish.cn">佐糖</a> 对本项目的支持与赞助！佐糖提供丰富的<strong>在线图像处理工具</strong>，操作简单，帮助用户轻松完成各类图片处理。
-    </td>
-  </tr>
-</table>
+La idea clave: **la aplicación no genera los videos, los generan los agentes de las personas con sus propias cuentas.**
+La aplicación solo organiza, vigila y entrega. Por eso no consume créditos de ninguna API de pago para esa parte.
 
-## 作者的另一个开源项目：MangoDisk ⭐
+Lo que esto permite:
 
-<p align="center">
-  <a href="https://mangodisk.app/zh">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset="https://assets.mangodisk.app/images/screenshots/zh/dark-01-deep-cleanup.jpg?ver=1.1.0">
-      <source media="(prefers-color-scheme: light)" srcset="https://assets.mangodisk.app/images/screenshots/zh/light-01-deep-cleanup.jpg?ver=1.1.0">
-      <img src="https://assets.mangodisk.app/images/screenshots/zh/light-01-deep-cleanup.jpg?ver=1.1.0" width="900" alt="MangoDisk 深度清理界面">
-    </picture>
-  </a>
-</p>
+- Producir muchos videos al día repartiéndolos entre varias personas.
+- Ver en una sola pantalla quién hace qué, qué está listo y qué está atascado.
+- Pedir cambios a un video ya entregado (rehacer el video o solo la miniatura).
+- Aprobar cada video antes de publicarlo. **Nada se publica solo.**
 
-<p align="center">
-  <strong>面向 macOS 和 Windows 的开源磁盘清理、空间分析与系统优化工具</strong><br>
-  一站式清理缓存、大文件、重复文件和应用残留，并提供磁盘空间分析、应用卸载、启动项管理、系统优化与维护
-</p>
+> **Términos que aparecen en este documento**
+> - **Agente:** un programa de inteligencia artificial que usa herramientas por ti. Aquí, Antigravity con Gemini.
+> - **MCP:** una forma estándar de que un agente use las herramientas de otro programa. Es el "idioma" con que el agente habla con el hub.
+> - **Servidor:** una computadora que está siempre encendida en internet (aquí, la que aloja el hub y la pantalla).
+> - **Invitación:** un enlace de un solo uso con el que una persona conecta su computadora. No lleva contraseñas.
+> - **Episodio:** un video completo. **Toma:** un solo clip dentro de una historia.
 
-<p align="center">
-  <a href="https://mangodisk.app/zh">访问 MangoDisk 官网</a> · <a href="https://github.com/harry0703/MangoDisk">查看 GitHub 开源项目</a>
-</p>
+## 2. Cómo se usa en el día a día
+
+### Quien administra
+
+La **pantalla del administrador** es el centro de control de todo: desde ella se dan las ideas, se invita a las personas, se ve la cola,
+se revisa lo que llega, se aprueba y se publica. No hay otro lugar para hacerlo.
+
+1. **Entra** a la dirección de la granja (la de tu servidor) y escribe la contraseña de administrador.
+2. **Invita a las personas.** En la sección **Granja de clips**, escribe el nombre de la persona y pulsa **Invitar**.
+   Aparece un enlace que sirve **una sola vez** y caduca en 48 horas. Se lo mandas por un canal privado.
+3. **Da la idea.** En la misma sección **Granja de clips**, en el bloque **Episodios completos en sus computadoras**, escribe
+   las ideas (una por línea) y pulsa **Mandar episodios a la granja**. Indica el tono y lo que quieres en las indicaciones libres,
+   la duración y los personajes. También puedes adjuntar un video de referencia, música o una miniatura de ejemplo, poner
+   enlaces para imitar un estilo, o dejar que el agente elija la música. Cada persona toma un episodio cuando está libre.
+   *(Las secciones **Nuevo episodio** y **Cola de producción** son el otro camino de la app, que dibuja y anima con servicios de pago:
+   no usan a los trabajadores de la granja.)*
+4. **Mira la cola.** Verás cuántos trabajos esperan, cuáles se están haciendo, cuáles están listos y cuáles necesitan
+   a una persona.
+5. **Revisa lo que llega.** Cuando un video se entrega, lo ves en la pantalla. Puedes pedir cambios, abrirlo en el
+   **editor manual** (cortar, reordenar, cambiar música o subtítulos) o **aprobarlo**.
+6. **Publica.** Solo un video aprobado se puede publicar, y es un clic por video, eligiendo la red social.
+
+### Quien presta su computadora (trabajador)
+
+1. **Abre el enlace** de invitación que le mandaron y pulsa **Conectar mi computadora**.
+2. **Copia la configuración** que aparece y la pega en los ajustes de MCP de su agente (en Antigravity,
+   el archivo `mcp_config.json`). Reinicia el agente.
+3. **Le escribe al agente una sola vez** el texto que la misma página le da, algo como: *"toma una toma de la granja,
+   hazla con mi suscripción, súbela y pide la siguiente"*.
+4. **Deja trabajar al agente.** Este toma un trabajo, genera el video en su navegador con la cuenta de esa persona,
+   lo envía y pide el siguiente, hasta que no quede nada.
+
+### Qué pasa cuando algo se atasca
+
+- Si el agente se topa con una **verificación, un captcha, un inicio de sesión o un límite de su cuenta**, **se detiene
+  y avisa**. Nunca intenta saltarse la protección ni usa cuentas que no sean de esa persona.
+- El trabajo pasa a **"Necesita a una persona"**. Cuando se resuelve el bloqueo, el administrador pulsa **Reanudar**.
+- Si un video sale mal (otras caras, sin voz, idioma equivocado), el agente lo reporta y el trabajo se repite.
+- Si un agente se queda callado mucho tiempo, su trabajo vuelve a la cola para que otro lo tome. Tras 3 intentos fallidos
+  se marca como fallido.
+- El administrador puede recibir **avisos en el celular** (Telegram, ntfy, Discord o Slack) cuando algo necesita atención.
+
+### Seguridad, en simple
+
+- **Nadie comparte contraseñas.** Cada persona recibe su propia llave a través de su invitación.
+- El administrador puede **quitar el acceso a una persona al instante**, sin afectar a las demás.
+- Se puede fijar **cuántos trabajos al día** hace cada persona y **pausarla** cuando haga falta.
+- Los enlaces de descarga y subida de cada trabajo sirven **solo para ese trabajo y esa persona**, durante 2 horas.
+- La pantalla del administrador no muestra nada hasta que se escribe la contraseña correcta, y bloquea los intentos
+  repetidos.
+
+## 3. Qué necesita cada persona
+
+### El administrador
+
+- Una **contraseña de administrador** (se define al montar el servidor).
+- Acceso al **servidor** donde está instalada la granja.
+- **Opcionales**, según lo que use:
+  - Cuenta del **servicio de publicación** (Upload-Post), para publicar en redes. Sin ella puede aprobar y descargar, pero no publicar desde la app.
+  - Cuenta de **Higgsfield** y claves de modelos de lenguaje, solo si usa las funciones de personajes, imágenes o historias
+    que dibujan con esos servicios de pago. La granja de clips no los necesita.
+
+### Cada trabajador
+
+- Una **computadora** con internet y un **navegador** donde tenga abierta **su propia cuenta** de la herramienta de video que usa
+  (por ejemplo su suscripción de Google/Gemini).
+- Un **agente compatible con MCP**, como **Antigravity**.
+- **Python** instalado es recomendable: sirve para subir videos grandes por partes y reanudar si se corta la conexión.
+  Sin Python existe un método alternativo, solo para archivos pequeños.
+- **No necesita** contraseña de la app, instalar la aplicación ni abrir puertos en su red.
+
+> **Pendiente de confirmar:** qué herramienta de video concreta debe usar cada persona (por ejemplo, Flow de Google) y si
+> hace falta alguna cuenta adicional como Higgsfield. El código solo dice "la herramienta de video de tu suscripción".
 
 ---
 
-## 功能特性 🎯
+# Parte 2 · Para el equipo técnico
 
-### 创作入口与工作流
+> **Dónde corre hoy:** el hub y la pantalla de administración corren en **un servidor propio (VPS) administrado con Easypanel**,
+> en **un solo contenedor** construido con `Dockerfile.server`, con dominio propio, HTTPS (Let's Encrypt) y un volumen en `/data`.
+> **Esa es la ruta principal y la única probada** (secciones 6 y 10). Railway está soportado en la configuración pero **no se ha probado**,
+> y el modo en un computador personal es solo una alternativa para desarrollo.
 
-- [x] 提供 **AI Agent、WebUI、API 和 CLI** 四种使用方式，既能快速上手，也能接入自动化流程
-- [x] 从主题自动完成脚本、配音、素材、字幕、配乐和剪辑，也支持在每个环节使用自定义内容
-- [x] 支持 **批量生成多条成片**、任务历史记录，以及生成设置与 API Key 的导入、导出和恢复
+## 4. Arquitectura
 
-### 脚本与模型服务
+El **hub y el servidor MCP son el mismo proceso** (`app.farm_hub`): el hub levanta un servidor HTTP que atiende el protocolo MCP en `/mcp`
+y las rutas de archivos y de invitación.
 
-- [x] 支持 AI 自动生成或改写 **多语言视频脚本**，也可以直接使用自定义脚本
-- [x] 支持 [Kimi / Moonshot AI](https://platform.kimi.com?track_id=track-6eec1e56a4494e52adcaebbcbbefce59&aff=moneyprinterturbo)、[OpenAI](https://platform.openai.com/api-keys)、[Anthropic Claude](https://platform.claude.com/settings/keys)、[Google Gemini](https://aistudio.google.com/app/apikey)、[DeepSeek](https://platform.deepseek.com/api_keys)、[阿里云通义千问](https://dashscope.console.aliyun.com/apiKey)、[Microsoft Azure OpenAI](https://portal.azure.com/#view/Microsoft_Azure_ProjectOxford/CognitiveServicesHub/~/OpenAI)、[火山引擎方舟](https://www.volcengine.com/activity/ai618?utm_campaign=hw&utm_content=hw&utm_medium=devrel_tool_web&utm_source=OWO&utm_term=MoneyPrinterTurbo)、[xAI Grok](https://console.x.ai/)、[MiniMax](https://platform.minimaxi.com/) 和 [小米 MiMo](https://platform.xiaomimimo.com/docs/zh-CN/quick-start/first-api-call) 等主流模型服务
-- [x] 兼容 [胜算云](https://www.shengsuanyun.com/?from=CH_XUQ4OTSK)、[APIMart](https://go.apimart.ai/gh-moneyprinterturbo)、[Cloudflare AI Gateway](https://dash.cloudflare.com/)、[魔搭 ModelScope](https://modelscope.cn/docs/model-service/API-Inference/intro)、[AIHubMix](https://aihubmix.com/)、[AIML API](https://aimlapi.com/app/keys)、[EvoLink](https://evolink.ai/dashboard/keys)、[OpenRouter](https://openrouter.ai/settings/keys)、[API Route](https://www.api-route.com/)、[Ollama](https://ollama.com/)、[Claude Code 订阅](https://code.claude.com/docs)、[OneAPI](https://github.com/songquanpeng/one-api)、[LiteLLM](https://docs.litellm.ai/docs/providers)、[Groq](https://console.groq.com/keys) 和 [Pollinations AI](https://enter.pollinations.ai/) 等统一网关、聚合平台和本地运行环境
+**La pantalla de administración** (Streamlit, protegida con contraseña) es el punto de control principal de todo el sistema, no un
+extra: ahí el administrador **da las ideas, invita y pausa personas, ve la cola, revisa lo entregado, pide cambios, aprueba y publica**.
+Lee y escribe los mismos archivos que el hub. Las demás piezas (hub y agentes) trabajan para ella.
 
-### 视频与图片素材
-
-- [x] 支持上传自己的 **本地图片和视频**，也可从 [Pexels（免费）](https://www.pexels.com/api/)、[Pixabay（免费）](https://pixabay.com/api/docs/) 和 [Coverr](https://coverr.co/developers?ctx=header_navigation) 获取高清库存素材
-- [x] 支持 [秘塔 MiniMax H3](https://metaso.cn/minimax-h3/?s=MPT) 文生视频，可生成 `768P`/`2K`、4～15 秒的原始素材，并适配 `9:16`、`16:9` 和 `1:1` 三种画幅
-- [x] 支持 [胜算云 AI 视频](https://www.shengsuanyun.com/?from=CH_XUQ4OTSK)，可生成多段 AI 视频素材，并沿用项目的配音、字幕和剪辑流程合成成片
-- [x] 原生接入 [火山引擎方舟 Seedance](https://console.volcengine.com/ark/region:ark+cn-beijing/apikey)，可根据脚本片段生成连贯的视频画面
-- [x] 支持 [WaveSpeed AI](https://wavespeed.ai) 文生视频，可根据脚本关键词快速生成原创素材
-- [x] 支持 [OFox](https://ofox.ai) 多模型文生视频，一个 API Key 即可调用 Seedance、Wan 等模型
-- [x] 通过异步 [MuAPI](https://muapi.ai) 文生视频接口生成 3～12 秒 AI 视频素材，并支持配置 Endpoint、画幅、分辨率和轮询参数
-- [x] 支持 [OpenAI 兼容文生图](https://platform.openai.com/docs/guides/image-generation)，可连接云端服务或自定义图片网关，并将生成图片转换为动态视频片段
-- [x] 支持调整片段时长、画面适配方式和素材匹配顺序，以适配不同画幅和叙事节奏
-
-### 配音、字幕与配乐
-
-- [x] 支持自动配音、上传配音和无配音三种方式，并提供音色试听与完整配音预览
-- [x] 集成 **Edge TTS（免费、无需 API Key）**、Azure Speech、SiliconFlow、Google Gemini、小米 MiMo、MiniMax、ElevenLabs、Chatterbox、Kokoro、Fish Audio 和 ModelBest VoxCPM 等配音服务
-- [x] 支持自动生成字幕，可调整字体、位置、颜色、大小、描边和背景样式
-- [x] 支持随机、本地及 AI 生成背景音乐，并可独立控制音量
-
-### 成片与发布
-
-- [x] 支持竖屏 `9:16（1080×1920）`、横屏 `16:9（1920×1080）` 和方形 `1:1（1080×1080）`
-- [x] 支持一键 **跨平台发布**，生成完成后可自动上传至 **TikTok、Instagram 和 YouTube Shorts**
-
-## 作品展示 🎬
-
-以下示例均由 MoneyPrinterTurbo 实际生成。
-
-### 竖屏 9:16
-
-<table width="100%">
-<tr>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=03-zh-portrait-city-morning.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/03-zh-portrait-city-morning.jpg" width="180" alt="城市醒来的时刻"></a><br><strong>城市醒来的时刻</strong><br>中文 · 14 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=05-zh-portrait-clean-energy.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/05-zh-portrait-clean-energy.jpg" width="180" alt="清洁能源的未来"></a><br><strong>清洁能源的未来</strong><br>中文 · 24 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=07-zh-portrait-space-exploration.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/07-zh-portrait-space-exploration.jpg" width="180" alt="为什么我们仍要探索太空"></a><br><strong>为什么我们仍要探索太空</strong><br>中文 · 27 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=17-zh-portrait-seed-journey.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/17-zh-portrait-seed-journey.jpg" width="180" alt="一粒种子的旅程"></a><br><strong>一粒种子的旅程</strong><br>中文 · 44 秒</td>
-</tr>
-<tr>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=09-en-portrait-future-robotics.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/09-en-portrait-future-robotics.jpg" width="180" alt="The Future of Everyday Robotics"></a><br><strong>The Future of Everyday Robotics</strong><br>English · 21 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=11-en-portrait-small-habits.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/11-en-portrait-small-habits.jpg" width="180" alt="Small Habits, Lasting Change"></a><br><strong>Small Habits, Lasting Change</strong><br>English · 19 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=13-en-portrait-creative-work.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/13-en-portrait-creative-work.jpg" width="180" alt="Making Space for Creative Work"></a><br><strong>Making Space for Creative Work</strong><br>English · 20 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=15-en-portrait-coffee-science.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/15-en-portrait-coffee-science.jpg" width="180" alt="The Science Inside Coffee"></a><br><strong>The Science Inside Coffee</strong><br>English · 23 sec</td>
-</tr>
-</table>
-
-### 横屏 16:9
-
-<table width="100%">
-<tr>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=02-zh-landscape-deep-ocean.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/02-zh-landscape-deep-ocean.jpg" width="280" alt="深海里的微光"></a><br><strong>深海里的微光</strong><br>中文 · 23 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=04-zh-landscape-reading-power.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/04-zh-landscape-reading-power.jpg" width="280" alt="阅读如何塑造我们"></a><br><strong>阅读如何塑造我们</strong><br>中文 · 23 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=06-zh-landscape-pour-over-coffee.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/06-zh-landscape-pour-over-coffee.jpg" width="280" alt="一杯手冲咖啡的细节"></a><br><strong>一杯手冲咖啡的细节</strong><br>中文 · 23 秒</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=08-zh-landscape-spring-journey.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/08-zh-landscape-spring-journey.jpg" width="280" alt="春天适合出发"></a><br><strong>春天适合出发</strong><br>中文 · 14 秒</td>
-</tr>
-<tr>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=10-en-landscape-ocean-conservation.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/10-en-landscape-ocean-conservation.jpg" width="280" alt="Why Ocean Conservation Matters"></a><br><strong>Why Ocean Conservation Matters</strong><br>English · 25 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=14-en-landscape-sustainable-cities.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/14-en-landscape-sustainable-cities.jpg" width="280" alt="Designing More Sustainable Cities"></a><br><strong>Designing More Sustainable Cities</strong><br>English · 27 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=16-en-landscape-mountain-perspective.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/16-en-landscape-mountain-perspective.jpg" width="280" alt="What Mountains Teach Us"></a><br><strong>What Mountains Teach Us</strong><br>English · 18 sec</td>
-<td align="center" width="25%"><a href="https://harry0703.github.io/mpt-assets/?video=18-en-landscape-history-of-flight.mp4"><img src="https://github.com/harry0703/mpt-assets/releases/download/assets/18-en-landscape-history-of-flight.jpg" width="280" alt="A Brief History of Human Flight"></a><br><strong>A Brief History of Human Flight</strong><br>English · 59 sec</td>
-</tr>
-</table>
-
-## 配置要求 📦
-
-- 建议系统：Windows 10、macOS 11.0 或更高版本，以及主流 Linux 发行版
-- 本地部署需要 Python 3.11 或更高版本，推荐使用 Python 3.11
-- GPU 不是必需项，但如果你希望本地转录、更快的视频处理或更顺畅的批量生成体验，建议使用带显存的独立显卡
-
-| 项目 | 最低配置 | 推荐配置        | 理想配置        |
-| ---- | -------- | --------------- | --------------- |
-| CPU  | 4 核     | 6 到 8 核       | 8 核及以上      |
-| RAM  | 4 GB     | 8 GB            | 16 GB 及以上    |
-| GPU  | 非必须   | 4 GB 显存及以上 | 8 GB 显存及以上 |
-
-- 如果你主要依赖云端 LLM、云端 TTS 和在线素材源，CPU 与内存比 GPU 更重要
-- 如果你启用 `faster-whisper`、批量生成或更重的本地处理链路，GPU 会明显提升速度
-
-## 快速开始 🚀
-
-### 推荐使用方式
-
-- 不想手动安装和配置：直接使用 AI Agent 生成视频
-- 已有 Python 环境，想直接安装使用：[通过 pip 安装官方包](#通过-pip-安装官方包)
-- Windows 用户：优先使用一键启动包，适合快速体验
-- 需要源码部署或二次开发：使用 `uv` 管理环境和依赖
-- 想要隔离运行环境：优先使用 Docker 部署
-
-### 使用 AI Agent 生成视频
-
-如果你的 AI Agent 支持读取 Skill 文档并操作本地终端，可以直接发送下面这段话。Agent 会自动完成安装、配置和视频生成；只有缺少必要的 API Key 时才会向你询问，完成后会返回生成的视频文件路径。目前支持 macOS 和 Windows。
-
-```text
-使用这个 Skill：https://raw.githubusercontent.com/harry0703/MoneyPrinterTurbo/main/docs/skill/SKILL.md
-帮我生成一个主题为“人工智能如何改变普通人的日常生活”的视频。
+```
+                         INTERNET (HTTPS: lo termina Traefik, el proxy de Easypanel)
+                                           │
+                                           ▼
+                  ┌──────────────────────────────────────────────────┐
+                  │  CONTENEDOR ÚNICO (Dockerfile.server)            │
+                  │                                                  │
+                  │   nginx  (puerto público PORT, por defecto 8080) │
+                  │     ├─ /mcp, /join/*, /farm/*  ─▶ hub  127.0.0.1:8765
+                  │     └─ todo lo demás           ─▶ pantalla Streamlit 127.0.0.1:8501
+                  │                                  (con contraseña)│
+                  │                                                  │
+                  │   hub (python -m app.farm_hub)                   │
+                  │     ├─ servidor MCP + rutas de archivos          │
+                  │     ├─ vigilante de trabajos (reasigna si un agente se calla)
+                  │     ├─ limpieza de disco y avisos al administrador
+                  │     └─ latido en library/farm/hub.json           │
+                  │                                                  │
+                  │   volumen /data  (config.toml + storage/)        │
+                  └──────────────────────────────────────────────────┘
+                                           ▲
+                                           │ HTTPS saliente (el trabajador siempre conecta HACIA el hub)
+                       ┌───────────────────┴───────────────────┐
+                       │  Computadora del trabajador            │
+                       │   Antigravity (Gemini)  ──MCP──▶ hub   │
+                       │   navegador con su suscripción de video│
+                       │   send.py / curl: sube el video        │
+                       └────────────────────────────────────────┘
 ```
 
-### 在 Google Colab 中运行
+**Flujo de un episodio**
 
-免去本地环境配置，点击直接在 Google Colab 中快速体验 MoneyPrinterTurbo
+1. El administrador crea un trabajo de tipo `episode` en la pantalla, sección **Granja de clips** (idea, notas, personajes, adjuntos).
+2. El agente llama a `farm_claim_job` y recibe el encargo completo: instrucciones del guionista, fotos de referencia,
+   enlaces de descarga firmados y el comando de subida.
+3. El agente hace todo el video en la computadora del trabajador (guion, clips, voces, música, subtítulos, edición, miniatura)
+   y lo sube con `send.py` (por partes, reanudable).
+4. El hub comprueba que el archivo sea un video de al menos 3 segundos y **marca avisos** si difiere de lo pedido
+   (duración, forma, sonido, lado corto mínimo de 1080 px por defecto). **Los avisos no rechazan el video.**
+5. El agente llama a `farm_finish_episode` con título, resumen y créditos. El canal recuerda el resumen para que los episodios
+   siguientes continúen la historia.
+6. El administrador **aprueba** y después **publica** (un clic por episodio) mediante el servicio Upload-Post.
 
-[![Open in Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/harry0703/MoneyPrinterTurbo/blob/main/docs/MoneyPrinterTurbo.ipynb)
+Existe también el trabajo de tipo `shot`: una toma suelta de una historia (con el texto del personaje y las fotos de referencia).
+Se crea con **Crear trabajos** (sección **Granja de clips**) a partir de una historia escrita en **Historias**, y el agente devuelve un clip (`clip.mp4`).
 
-### Windows 一键启动包
+## 5. Requisitos
 
-下载一键启动包，解压直接使用（路径不要有 **中文**、**特殊字符**、**空格**）
-
-- [下载最新 Windows 一键启动包](https://github.com/harry0703/MoneyPrinterTurbo/releases/latest)
-
-> 请在页面下方的 **Assets** 区域下载 `.7z` 压缩包。GitHub 自动生成的
-> `Source code (zip)` / `Source code (tar.gz)` 只是源码，解压后只有 `webui.bat`，
-> 不含 `start.bat` 和 `update.bat`。
-
-下载后，建议先**双击执行** `update.bat` 更新到**最新代码**，然后双击 `start.bat` 启动
-
-启动后，会自动打开浏览器（如果打开是空白，建议换成 **Chrome** 或者 **Edge** 打开）
-
-## 安装部署 📥
-
-### 通过 pip 安装官方包
-
-官方 PyPI 包名为 **[mpt](https://pypi.org/project/mpt/)**，由 `harry0703` 维护。
-PyPI 上名为 `MoneyPrinterTurbo` 的包由第三方维护。
-
-无需克隆仓库，需要 Python 3.11 或更高版本，推荐使用 Python 3.11。
-
-**① 创建并激活虚拟环境**
-
-macOS / Linux：
-
-```shell
-python3 -m venv .venv
-source .venv/bin/activate
-```
-
-Windows PowerShell：
+- **Python 3.11 o superior** (el proyecto declara `>=3.11`; la imagen de Docker usa 3.11).
+- **Dependencias:** `requirements.txt` (con `requirements-security.txt` como sobreescrituras de versión).
+- **ffmpeg** disponible en el sistema. La aplicación lo busca en este orden: variable `IMAGEIO_FFMPEG_EXE`,
+  el `PATH` del sistema y el binario incluido en `imageio-ffmpeg`.
+- **git** (se instala en la imagen de Docker).
+- **nginx y gettext-base** solo para el contenedor de servidor (ya incluidos en `Dockerfile.server`).
+- **Docker** y un volumen persistente para el despliegue en servidor.
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\Activate.ps1
-```
-
-**② 安装并启动**
-
-```shell
-python -m pip install mpt
-mpt webui
-```
-
-WebUI 会自动打开浏览器。指定端口且不自动打开浏览器时，运行
-`mpt webui --port 8503 --headless`；使用 CLI 生成视频前，可查看 `mpt cli --help`。
-
-**③ 配置服务与管理文件**
-
-首次启动会自动创建 `config.toml`。使用在线模型、素材或语音服务前，请在 WebUI
-基础设置中填写相应的 API Key。安装版默认将配置和生成文件保存在：
-
-| 系统    | 数据目录                                                                  |
-| ------- | ------------------------------------------------------------------------- |
-| macOS   | `~/Library/Application Support/MoneyPrinterTurbo`                         |
-| Windows | `%LOCALAPPDATA%\MoneyPrinterTurbo`                                        |
-| Linux   | `~/.local/share/MoneyPrinterTurbo`，或 `$XDG_DATA_HOME/MoneyPrinterTurbo` |
-
-可在启动前设置 `MPT_HOME` 更改目录，生成的视频位于其中的 `storage/tasks` 下。
-后续升级时，在已激活的虚拟环境中运行 `python -m pip install --upgrade mpt`。
-
-### 源码部署前提条件
-
-- 本地部署需要 Python 3.11 或更高版本
-- Windows 用户建议避免使用包含中文、特殊字符或空格的项目路径
-
-#### ① 克隆代码
-
-```shell
-git clone https://github.com/harry0703/MoneyPrinterTurbo.git
-```
-
-#### ② 首次配置
-
-首次启动时，项目会根据 `config.example.toml` 自动创建 `config.toml`，无需手动创建配置文件。使用云端大模型、在线素材或 AI 视频等服务前，请在 WebUI 的基础设置中填写对应的 API Key。
-
-### Docker 部署 🐳
-
-#### ① 启动 Docker
-
-如果尚未安装 Docker，请先[下载并安装 Docker Desktop](https://www.docker.com/products/docker-desktop/)。
-
-Windows 用户可以参考微软的文档：
-
-1. [安装 WSL](https://learn.microsoft.com/zh-cn/windows/wsl/install)
-2. [在 WSL 中使用 Docker 容器](https://learn.microsoft.com/zh-cn/windows/wsl/tutorials/wsl-containers)
-
-```shell
-cd MoneyPrinterTurbo
-docker compose -f docker-compose.release.yml up
-```
-
-> 默认推荐使用 `docker-compose.release.yml`，它会直接拉取 GitHub Container Registry 上的预构建镜像：`ghcr.io/harry0703/moneyprinterturbo:latest`。
-> 如果你需要本地重新构建镜像，可以继续使用 `docker compose up`。
-> 首次启动前，请将 `config.example.toml` 复制为 `config.toml`，供容器挂载使用。
-
-#### ② 访问 WebUI
-
-打开浏览器，访问 http://127.0.0.1:8501
-
-#### ③ 访问 API 文档
-
-打开浏览器，访问 http://127.0.0.1:8080/docs 或者 http://127.0.0.1:8080/redoc
-
-> API 默认仅允许同源网页访问。只有独立网页前端需要从其他来源直接调用 API 时，才应通过环境变量 `CORS_ALLOWED_ORIGINS` 配置可信来源，例如 `http://localhost:3000,https://frontend.example.com`。curl、Postman、n8n 和其他服务端调用不受 CORS 限制。
-
-### 手动部署 📦
-
-> 视频教程
-
-- [完整的使用演示](https://v.douyin.com/iFhnwsKY/)
-- [如何在 Windows 上部署](https://v.douyin.com/iFyjoW3M)
-
-#### ① 创建虚拟环境
-
-推荐使用 [uv](https://docs.astral.sh/uv/) 管理 Python 环境和依赖。项目支持 Python 3.11 或更高版本，以下示例使用 Python 3.11。
-
-```shell
-git clone https://github.com/harry0703/MoneyPrinterTurbo.git
-cd MoneyPrinterTurbo
-uv python install 3.11
-uv sync --frozen
-```
-
-如果你暂时不使用 `uv`，也可以继续使用 `venv + pip`
-
-```shell
-python3.11 -m venv .venv
-source .venv/bin/activate
+.venv\Scripts\activate
 pip install -r requirements.txt
 ```
 
-说明：
+## 6. Cómo correr el hub y la pantalla
 
-- `pyproject.toml` 是主依赖定义文件
-- `uv.lock` 是锁文件，建议默认执行 `uv sync --frozen`
-- `requirements.txt` 仅保留给旧的 `pip` 安装方式兼容使用
+### En el servidor (la ruta principal: así corre hoy)
 
-#### ② 启动 WebUI 🌐
+Así corre el hub que está en uso: en un servidor propio, administrado con Easypanel, dentro de un contenedor
+(ver la sección 10 para los pasos en Easypanel). Estos son los comandos equivalentes con Docker a secas:
 
-注意需要到 MoneyPrinterTurbo 项目 `根目录` 下执行以下命令
+```bash
+docker build -f Dockerfile.server -t farm .
+docker run -p 8080:8080 \
+  -e PORT=8080 \
+  -e MPT_ADMIN_PASSWORD=<la-contraseña> \
+  -e MPT_PUBLIC_URL=https://<tu-dominio> \
+  -v farm-data:/data \
+  farm
+```
 
-###### Windows
+El comando del contenedor es `bash docker/start.sh`, que en orden:
+
+1. ejecuta `python -m app.server_boot` (aplica las variables de entorno a la configuración de la granja y limpia restos de la
+   ejecución anterior; **se niega a arrancar** si `MPT_REQUIRE_PASSWORD=1` y no hay contraseña);
+2. arranca el hub (`python -m app.farm_hub`), la pantalla (`streamlit run ./webui/Main.py` en `127.0.0.1:8501`) y nginx;
+3. **si cualquiera de los tres se detiene, el contenedor termina** para que el host lo reinicie (una granja a medias es peor
+   que una reiniciada).
+
+### En un computador propio (alternativa, para desarrollo y pruebas)
+
+Sirve para probar o desarrollar en Windows. **No es la forma de producción**: ahí el hub depende de que ese computador esté prendido.
 
 ```powershell
-.\webui.bat
+# Un clic: arranca el hub en su propio proceso y abre la pantalla
+.\Granja.cmd
 ```
 
-在 CMD 中也可以执行 `webui.bat`。
-`webui.bat` 会优先使用项目 `.venv` 或一键包内置 Python；如果没有找到项目 Python，但已安装 `uv`，会自动切换为 `uv run streamlit`。
-如需允许局域网内其他设备访问 WebUI，可以先执行 `set MPT_WEBUI_HOST=0.0.0.0`，再运行 `webui.bat`。
+O por separado:
 
-###### macOS 或 Linux
-
-```shell
-sh webui.sh
+```powershell
+$env:PYTHONPATH = (Get-Location).Path
+python -m app.farm_hub                  # el hub (servidor MCP incluido), escucha en 127.0.0.1:8765
+.\webui.bat                             # la pantalla (Streamlit, puerto 8501 por defecto)
 ```
 
-脚本会自动使用项目虚拟环境或 `uv`，并选择可用的本地端口。如需允许局域网内其他设备访问，可以执行：
+En macOS o Linux la pantalla se arranca con `./webui.sh`.
 
-```shell
-MPT_WEBUI_HOST=0.0.0.0 sh webui.sh
+Detalles útiles:
+
+- El hub corre una sola vez: si ya hay uno, el segundo lo detecta y se cierra.
+- En este modo el hub **escucha solo en `127.0.0.1`**, así que otras computadoras no lo alcanzan sin una dirección pública.
+  La app todavía admite abrir un **túnel de Cloudflare** (`cloudflared`) o usar una dirección propia, configurable desde la pantalla.
+  **En el modo servidor el túnel está desactivado** y no se usa.
+- En Windows el hub puede arrancar al iniciar sesión (tarea programada `MoneyPrinterFarm`), configurable desde la pantalla.
+
+### Comprobación rápida (sin llave)
+
+```bash
+curl https://<tu-dominio>/farm/health            # {"ok":true}
+curl -X POST https://<tu-dominio>/mcp            # 401: exige llave personal
+curl https://<tu-dominio>/join/inexistente       # 404
 ```
 
-启动后，会自动打开浏览器（如果打开是空白，建议换成 **Chrome** 或者 **Edge** 打开）
+## 7. Registrar el servidor MCP en Antigravity
 
-#### ③ 启动 API 服务 🚀
+**Camino normal:** la persona abre su enlace de invitación (`https://<tu-dominio>/join/<código>`), pulsa el botón y copia el
+bloque de configuración que la página genera con **su propia llave**. Ese enlace se puede abrir una sola vez.
 
-```shell
-uv run python main.py
+**Entrada de configuración** (en el `mcp_config.json` de Antigravity):
+
+```json
+{
+  "mcpServers": {
+    "moneyprinter-farm": {
+      "serverUrl": "https://<tu-dominio>/mcp",
+      "headers": { "Authorization": "Bearer <llave-personal>" }
+    }
+  }
+}
 ```
 
-如果你已经手动激活了虚拟环境，也可以直接执行：
+**Transporte:** MCP sobre **HTTP**. Cada mensaje JSON-RPC se envía con `POST /mcp` y el servidor responde en la misma
+petición. No hay canal de servidor a cliente: `GET /mcp` devuelve `405`. Versiones del protocolo aceptadas:
+`2025-06-18`, `2025-03-26` y `2024-11-05`. Sin la cabecera `Authorization: Bearer ...` válida se responde `401`.
 
-```shell
-python main.py
+Las llaves son personales y **revocables**; el hub guarda solo sus hashes, no las llaves.
+
+## 8. Herramientas MCP
+
+El servidor se identifica como `moneyprinter-farm` y expone **cinco** herramientas:
+
+| Herramienta | Qué hace |
+|---|---|
+| `farm_claim_job` | Toma el siguiente trabajo. Devuelve qué hacer y exactamente cómo devolver el resultado, o avisa que no hay nada en espera (o por qué esa persona no puede tomar ahora: pausada, ya tiene uno en curso o llegó a su tope diario). |
+| `farm_heartbeat` | Avisa que sigue trabajando en un trabajo para que no se reasigne. Se llama cada unos 5 minutos. |
+| `farm_report` | Informa que no pudo entregar. Parámetro `outcome`: `needs_human` (hace falta una persona: verificación, login o límite), `bad_result` (salió mal, repetir la toma) o `cannot_do` (no se puede hacer). |
+| `farm_finish_episode` | Después de subir el video de un episodio: título, resumen de dos o tres frases y créditos de música o efectos si los eligió el agente. |
+| `farm_status` | Cuántos trabajos esperan, se están haciendo, están listos o necesitan a una persona. |
+
+**Rutas HTTP que no son MCP** (las usan los comandos que el trabajo entrega al agente):
+
+| Ruta | Para qué |
+|---|---|
+| `GET /farm/health` | Estado del hub (sin autenticación). |
+| `GET /join/{código}` · `POST /join/{código}` | Página de invitación y canje. Solo el botón canjea: una vista previa del enlace en un chat no la gasta. |
+| `GET /farm/asset/{trabajo}/{persona}/{n}` | Descarga de fotos de referencia. |
+| `GET /farm/file/{trabajo}/{n}` | Descarga de archivos adjuntos (video de referencia, música...). |
+| `GET /farm/result/{trabajo}/{clip\|thumbnail}` | Versión anterior, para pedidos de cambios. |
+| `GET /farm/tool/send.py` | El script de subida (solo biblioteca estándar, sin secretos). |
+| `POST /farm/upload/{trabajo}` y `GET /farm/upload/{trabajo}/status` | Subida (por partes y reanudable) y consulta de lo recibido. |
+
+Todas, salvo `health` y la página de invitación, exigen la llave del trabajador o un **enlace firmado** de ese trabajo y esa persona.
+
+**Reglas del reparto**
+
+- Estados de un trabajo: `queued` (en espera), `claimed` (haciéndose), `done` (listo), `human` (necesita a una persona) y `failed` (falló).
+- Un agente que no da señales pierde el trabajo: a los **15 minutos** en tomas y a las **2 horas** en episodios. Máximo **3 intentos**.
+- Los enlaces firmados caducan a los **120 minutos**. Las invitaciones, a las **48 horas**.
+- Límites por persona (configurables en la pantalla): trabajos al día, trabajos simultáneos (1 a 5) y pausa.
+- Tamaños: un clip suelto hasta 400 MB; un episodio hasta 8 GB, subido por partes de hasta 64 MB (el script usa 48 MB por defecto,
+  ajustable con `FARM_PART_MB`).
+
+## 9. Variables de entorno y `config.toml`
+
+No se usa archivo `.env`. La configuración sale de **variables de entorno** y de **`config.toml`**
+(la ruta se puede cambiar con `MPT_CONFIG_FILE`; si no existe se copia de `config.example.toml`).
+**Ninguna variable de servicios de pago es necesaria para arrancar la granja.**
+
+### Servidor y despliegue
+
+| Variable | Para qué |
+|---|---|
+| `PORT` | Puerto público único del contenedor. Por defecto `8080`. |
+| `MPT_ADMIN_PASSWORD` | Contraseña de la pantalla de administración. |
+| `MPT_REQUIRE_PASSWORD` | Con valor `1`, un servidor sin contraseña **no arranca** (ya viene en `Dockerfile.server`). |
+| `MPT_SERVER` | Con valor `1`, la pantalla sabe que un servidor supervisa el hub y no ofrece apagarlo ni encenderlo (ya viene en `Dockerfile.server`). |
+| `MPT_PUBLIC_URL` | Dirección pública que usan los trabajadores, con `https://`. Sin ella los enlaces de invitación no sirven. |
+| `RAILWAY_PUBLIC_DOMAIN` | La define Railway; se usa como dirección pública si no hay `MPT_PUBLIC_URL`. |
+| `MPT_NOTIFY_URL` | Webhook de avisos (ntfy.sh, Discord, Slack o uno genérico). |
+| `MPT_TELEGRAM_TOKEN` y `MPT_TELEGRAM_CHAT` | Avisos por Telegram. Hacen falta las dos. |
+| `MPT_HOME` | Carpeta donde viven `config.toml` y `storage/`. En el contenedor es `/data`. |
+| `MPT_CONFIG_FILE` | Ruta alternativa para `config.toml`. |
+| `MPT_LIBRARY_DIR` | Mueve la biblioteca (canales, personajes, historias, datos de la granja). Útil para pruebas. |
+| `MPT_WORKSPACE_DIR`, `MPT_VISUAL_MODEL_DIR` | Carpetas de trabajo y de modelos visuales. |
+| `IMAGEIO_FFMPEG_EXE` | Ruta explícita de ffmpeg. |
+| `CORS_ALLOWED_ORIGINS` | Orígenes permitidos de la API REST original. |
+| `FARM_PART_MB` | Lado del trabajador: tamaño de cada parte que sube `send.py`. |
+
+### Claves de servicios de terceros (opcionales)
+
+Se pueden poner como variable de entorno o en `config.toml`, solo si se usa ese proveedor. Si una clave está guardada en la
+configuración, esa gana sobre la variable en el caso de Higgsfield.
+
+`HF_API_KEY_ID` y `HF_API_KEY_SECRET` (Higgsfield) · `ELEVENLABS_API_KEY` · `FISH_API_KEY` · `MINIMAX_API_KEY` ·
+`METASO_MINIMAX_API_KEY` · `MUAPI_API_KEY` · `OFOX_API_KEY` · `SONILO_API_KEY` · `INFISTAR_VIDEO_API_KEY` ·
+`JALAPENO_VIDEO_API_KEY` · `VOLCENGINE_ARK_API_KEY`
+
+### `config.toml` (sección `[app]`, nombres de claves)
+
+| Clave | Para qué |
+|---|---|
+| `farm_min_short_side` | Lado corto mínimo, en píxeles, de un episodio entregado antes de marcarlo con aviso (por defecto `1080`; `0` = sin límite). No aparece en `config.example.toml`: se añade a mano si se quiere cambiar. |
+| `upload_post_enabled`, `upload_post_api_key`, `upload_post_username` | Cuenta del servicio de publicación. |
+| `upload_post_platforms`, `upload_post_auto_upload`, `upload_post_youtube_privacy_status`, `upload_post_youtube_made_for_kids` | Dónde y cómo se publica. |
+| `llm_provider` y las claves de cada proveedor (`openai_api_key`, `gemini_api_key`...) | Solo para las funciones que escriben con un modelo de lenguaje desde la app. |
+
+Otras secciones de `config.toml`: `[diagnostics]`, `[whisper]`, `[proxy]`, `[azure]`, `[siliconflow]`, `[minimax_tts]`,
+`[elevenlabs]`, `[chatterbox]`, `[kokoro]`, `[fish_audio]`, `[voxcpm]` y `[ui]`. Consulta `config.example.toml` para todo el detalle.
+
+### Ajustes propios de la granja
+
+Se guardan en `library/farm/settings.json` (dentro del volumen), no en `config.toml`, para que el hub los lea con o sin la pantalla:
+`public_url`, `tunnel`, `tunnel_token`, `port`, `signing_key`, `notify_url`, `notify_telegram_token`, `notify_telegram_chat`,
+`notify_on_done`, `keep_previous_days`, `keep_parts_days` y `delete_published_days`. En modo servidor, `server_boot` fija
+`tunnel=none` y `port=8765` en cada arranque.
+
+> **Seguridad de secretos:** en Windows los secretos se cifran con DPAPI. **En Linux se guardan tal cual** en el volumen:
+> protege ese volumen con permisos y copias de seguridad privadas.
+
+## 10. Despliegue en producción
+
+Se usa **una sola imagen** (`Dockerfile.server`) con **un solo puerto público**. HTTPS y el dominio los pone la plataforma.
+
+**Qué hace el `Dockerfile.server`**
+
+- Parte de `python:3.11-slim-trixie` tomada del espejo público de Amazon **fijada por digest** (evita el límite de descargas
+  anónimas de Docker Hub y falla si le sirven otra imagen).
+- Instala `git`, `ffmpeg`, `nginx` y `gettext-base`, y las dependencias con `uv`.
+- Define `MPT_HOME=/data`, `MPT_REQUIRE_PASSWORD=1` y `MPT_SERVER=1`.
+- Expone el puerto `8080` y trae un `HEALTHCHECK` sobre `/farm/health`.
+
+### Easypanel (ruta principal: la que está en uso y probada)
+
+1. Crear un servicio **App** desde el repositorio de GitHub y elegir **Dockerfile** con la ruta `Dockerfile.server`.
+2. En **Environment**, definir `MPT_ADMIN_PASSWORD` y `MPT_PUBLIC_URL` (con `https://`). Opcionalmente las de avisos.
+3. En **Storage / Mounts**, crear un **volumen** montado en `/data`. Sin él se pierden configuración, personas, personajes y videos al redesplegar.
+4. En **Domains**, agregar el dominio con **HTTPS** activado y destino `http` puerto **`8080`**. Resolvedor de certificados: `letsencrypt`.
+5. Apuntar el DNS del dominio a la IP del servidor con un registro `A`. Si usas Cloudflare, déjalo en **solo DNS** (nube gris) hasta que se emita el certificado.
+6. Pulsar **Deploy**.
+
+Notas aprendidas:
+
+- Si el certificado no se emite tras corregir el DNS, **reiniciar Traefik** hace que reintente.
+- Easypanel puede mostrar las variables de entorno en el **log de build**. Si compartes ese log, cambia la contraseña.
+- Detrás de un proxy, la pantalla necesita **websockets**. El nginx del contenedor ya reenvía `Host` y las cabeceras de websocket
+  al nivel del servidor; un bloque `location` con sus propias cabeceras haría que se pierdan (hay una prueba que lo vigila).
+
+### Railway (opcional, no probado)
+
+El repositorio incluye `railway.json` (constructor Dockerfile con `Dockerfile.server`, comprobación de salud en `/farm/health` y
+reinicio siempre). La configuración está lista, pero **no se ha probado el despliegue en Railway** (pendiente de confirmar).
+
+- Variables: las mismas de la sección 9 (`MPT_ADMIN_PASSWORD` como mínimo). Railway define `RAILWAY_PUBLIC_DOMAIN`, que se usa como dirección pública.
+- Volumen: crear un volumen y montarlo en `/data`.
+
+## 11. Pruebas y mantenimiento
+
+```powershell
+$env:PYTHONUTF8 = "1"
+python -m pytest test/services -q
 ```
 
-#### ④ 纯命令行方式（无浏览器）⌨️
+- **Cola y datos:** todo vive en el volumen, así que un reinicio no pierde trabajos. Al arrancar, `server_boot` borra el latido del
+  contenedor anterior para que el hub nuevo no crea que ya hay otro corriendo.
+- **Limpieza de disco:** cada 30 minutos el hub borra lo que solo estorba: subidas que nunca terminaron (`keep_parts_days`) y la
+  versión anterior a la última de un episodio (`keep_previous_days`). Opcionalmente borra los ya publicados tras N días
+  (`delete_published_days`, desactivado por defecto). El hub avisa al administrador cuando queda poco espacio (menos de 5 GB).
+- **Herramientas heredadas de MoneyPrinterTurbo:** la API REST (`python main.py`, puerto `8080` en `config.toml`) y el editor visual
+  siguen en el proyecto; no forman parte de la granja y en el contenedor de servidor no se arrancan.
 
-如果你无法使用浏览器或端口转发，可以直接在命令行生成视频。最简单的完整视频生成命令如下：
+### Pendiente de confirmar
 
-```shell
-uv run python cli.py --video-subject "人工智能如何改变日常生活"
-```
-
-字幕样式和配音参数按以下优先级取值：**命令行显式参数 > `config.toml` 中
-`[ui]` 保存的 WebUI 设置 > 内置默认值**。其余生成设置（如背景音乐、视频数量、
-段落数量等）不会自动沿用 WebUI 的保存值。若 WebUI 中选择了上传自备音频，
-命令行需要显式传入 `--custom-audio-file`，因为音频路径不会被保存。
-
-如需查看完整命令、参数说明和使用方法，可以执行：
-
-```shell
-uv run python cli.py --help
-```
-
-如需顺序执行多个任务，可通过 `--batch-file` 提供 UTF-8 JSON 数组或 JSONL
-清单。CLI 参数作为全局默认值，每个对象可覆盖 `VideoParams` 字段：
-
-```shell
-uv run python cli.py --batch-file ./tasks.json --stop-at video
-```
-
-清单最多包含 100 个任务且不超过 1 MiB。所有条目会在第一个任务启动前完成
-参数与本地文件预检；单个任务运行失败不会阻止后续条目，结束后会输出统一的
-JSON 汇总。清单中的相对自定义音频与本地素材路径以清单目录为基准。
-
-## 配音、字幕与配乐 🎙️
-
-### 语音合成
-
-WebUI 中的 **Azure TTS V1** 基于 **Edge TTS**，免费且无需 API Key。项目同时支持 **Azure TTS V2**、**SiliconFlow TTS**、**Google Gemini TTS**、**小米 MiMo TTS**、**MiniMax TTS**、**ElevenLabs TTS**、自托管 **Chatterbox TTS**、自托管 **Kokoro TTS**、**Fish Audio TTS**、[ModelBest VoxCPM TTS](https://platform.modelbest.cn/console/docs/api/audio)，以及无配音模式。
-
-可直接在 WebUI 中选择 Provider 和音色，并按照界面提示填写所需凭据。Edge TTS 不需要 API Key；[Azure TTS V2](https://portal.azure.com/) 及其他云端服务需要对应平台的凭据。Edge TTS 音色可查看：[音色列表](./docs/voice-list.txt)。
-
-ModelBest VoxCPM 需要填写 API Key 和支持 `speech_synthesis` 的模型 ID。服务以 SSE 返回 WAV 音频，项目会自动转换为视频流水线使用的 MP3。除了普通文本合成，还可以上传参考音频复刻说话人音色；开启“保留参考音频的节奏与情绪”后，默认复用这段音频并要求填写其准确逐字稿，也可另选一段节奏与情绪示范，通过 `prompt_audio` 和 `prompt_text` 延续演绎。WebUI 可使用本地 Whisper 自动生成可编辑的逐字稿草稿。上传文件最大 20 MiB，转换后的单个 WAV 最大 5 MiB。参考素材仅用于当前浏览器会话和任务，不写入配置、预设、任务历史或日志。
-
-### 字幕生成
-
-当前支持两种字幕生成方式：
-
-- **edge**：使用 TTS 时间戳生成字幕，速度快，不需要 GPU，默认使用该模式。
-- **whisper**：使用本地 `faster-whisper` 转写音频，适用于需要更准确字幕时间轴的场景。首次使用时需要下载模型。
-
-在 `config.toml` 中修改 `subtitle_provider` 即可切换模式。Whisper 默认使用约 3 GB 的 `large-v3`；如需更小、更快的模型，可以使用约 1.6 GB 的 `large-v3-turbo`：
-
-```toml
-[app]
-subtitle_provider = "whisper"
-
-[whisper]
-model_size = "large-v3-turbo"
-```
-
-> 首次使用 Whisper 时，程序会自动从 Hugging Face 下载模型。如果当前网络无法自动下载，可以从 [Hugging Face](https://huggingface.co/Systran/faster-whisper-large-v3) 手动下载 `whisper-large-v3`。
-
-下载并解压后，将整个目录放到 `.\MoneyPrinterTurbo\models`，最终路径应为 `.\MoneyPrinterTurbo\models\whisper-large-v3`：
-
-```
-MoneyPrinterTurbo
-  ├─models
-  │   └─whisper-large-v3
-  │          config.json
-  │          model.bin
-  │          preprocessor_config.json
-  │          tokenizer.json
-  │          vocabulary.json
-```
-
-### 背景音乐
-
-用于视频的背景音乐，位于项目的 `resource/songs` 目录下。
-
-> 当前项目里面放了一些默认的音乐，来自于 YouTube 视频，如有侵权，请删除。
-
-### 字幕字体
-
-用于视频字幕的渲染，位于项目的 `resource/fonts` 目录下，你也可以放进去自己的字体。
-
-## 常见问题 🤔
-
-<details>
-<summary>RuntimeError: No ffmpeg exe could be found</summary>
-
-通常情况下，ffmpeg 会被自动下载，并且会被自动检测到。
-但是如果你的环境有问题，无法自动下载，可能会遇到如下错误：
-
-```
-RuntimeError: No ffmpeg exe could be found.
-Install ffmpeg on your system, or set the IMAGEIO_FFMPEG_EXE environment variable.
-```
-
-此时可以从 [gyan.dev](https://www.gyan.dev/ffmpeg/builds/) 下载 FFmpeg。解压后，将 `ffmpeg_path` 设置为实际安装路径即可。
-
-```toml
-[app]
-# 请根据你的实际路径设置，注意 Windows 路径分隔符为 \\
-ffmpeg_path = "C:\\Users\\harry\\Downloads\\ffmpeg.exe"
-```
-
-</details>
-
-<details>
-<summary>OSError: [Errno 24] Too many open files</summary>
-
-这个问题是由于系统打开文件数限制导致的，可以通过修改系统的文件打开数限制来解决。
-
-查看当前限制
-
-```shell
-ulimit -n
-```
-
-如果过低，可以调高一些，比如
-
-```shell
-ulimit -n 10240
-```
-
-</details>
-
-<details>
-<summary>Whisper 模型下载失败</summary>
-
-```
-LocalEntryNotFoundError: Cannot find an appropriate cached snapshot folder for the specified revision on the local disk and
-outgoing traffic has been disabled.
-To enable repo look-ups and downloads online, pass 'local_files_only=False' as input.
-```
-
-或者
-
-```
-An error occurred while synchronizing the model Systran/faster-whisper-large-v3 from the Hugging Face Hub:
-An error happened while trying to locate the files on the Hub and we cannot find the appropriate snapshot folder for the
-specified revision on the local disk. Please check your internet connection and try again.
-Trying to load the model directly from the local cache, if it exists.
-```
-
-解决方法：[查看如何从 Hugging Face 手动下载模型](#字幕生成)
-
-</details>
-
-## 反馈建议 📢
-
-- 可以提交 [issue](https://github.com/harry0703/MoneyPrinterTurbo/issues) 或者 [pull request](https://github.com/harry0703/MoneyPrinterTurbo/pulls)。
-
-## 许可证 📝
-
-点击查看 [`LICENSE`](LICENSE) 文件
+- Qué herramienta de video exacta usa cada trabajador y si necesita cuentas adicionales (por ejemplo Higgsfield).
+- Los comandos de descarga que el hub entrega al agente usan `curl.exe`, el nombre en Windows. En macOS o Linux habría que usar `curl`:
+  no está probado.
+- Despliegue en Railway (la configuración existe, no se ha probado).
+- Prueba de punta a punta con un agente real (Antigravity en otra computadora): la conexión, la toma de un trabajo y la subida.
+- Calidad de voz y parecido de los personajes en los videos que generan los agentes.
