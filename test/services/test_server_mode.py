@@ -111,6 +111,20 @@ def test_the_server_takes_its_settings_from_the_environment_and_clears_what_the_
         assert server_boot.main() == 0
 
 
+def test_the_router_keeps_host_and_websocket_headers_in_one_place():
+    """nginx stops inheriting proxy_set_header from the server level as soon as a location sets one of its own. That
+    once dropped Host on the screen's location: Streamlit then refused every websocket (403) and the page never drew."""
+    import re
+    from pathlib import Path
+
+    text = (Path(__file__).resolve().parents[2] / "docker" / "nginx.conf.template").read_text(encoding="utf-8")
+    for body in re.findall(r"location[^{]*\{([^}]*)\}", text):
+        assert "proxy_set_header" not in body, "a location that sets its own headers loses Host: set them on the server"
+    server = re.split(r"\n\s+location\s", text.split("server {", 1)[1], maxsplit=1)[0]
+    for header in ("Host", "Upgrade", "Connection", "X-Forwarded-Proto"):
+        assert f"proxy_set_header {header} " in server
+
+
 def test_the_screen_does_not_offer_to_switch_a_supervised_hub_on_or_off():
     from test.services.test_webui_channels import WORKSPACE
 

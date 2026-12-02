@@ -21,6 +21,12 @@ http {
         proxy_set_header Host $http_host;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
         proxy_set_header X-Forwarded-Proto $forwarded_proto;
+        # The websocket headers live HERE, with the others, and never inside a location: nginx only inherits
+        # proxy_set_header from the level above when the location sets none of its own. A location that set Upgrade
+        # lost Host, so Streamlit saw "127.0.0.1:8501", did not recognise the browser's origin as its own site and
+        # refused the websocket (403): the page loaded and then stayed grey forever.
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection $connection_upgrade;
 
         location ~ ^/(mcp$|join/|farm/) {
             proxy_pass http://127.0.0.1:8765;
@@ -29,8 +35,6 @@ http {
         }
         location / {
             proxy_pass http://127.0.0.1:8501;
-            proxy_set_header Upgrade $http_upgrade;
-            proxy_set_header Connection $connection_upgrade;
             proxy_read_timeout 86400s;
         }
     }
